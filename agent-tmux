@@ -104,7 +104,37 @@ cmd_list() {
   done < <(find_projects) | LC_ALL=C sort -t $'\t' -k1,1 -k3,3 | cut -f2-
 }
 
+# open [--tmux|--no-tmux] DIR: switch to the window whose @agent_project is
+# DIR (any session on this server), or open a window running agent in DIR
+cmd_open() {
+  local mode=() dir p line sess win id
+  case "${1-}" in
+    --tmux|--no-tmux) mode=("$1"); shift ;;
+  esac
+  (( $# == 1 )) || usage
+  dir=$1
+  if [[ -z "${TMUX:-}" ]]; then
+    echo "$progname: not inside tmux" >&2; return 1
+  fi
+  if [[ ! -d "$dir" ]]; then
+    echo "$progname: $dir: not a directory" >&2; return 1
+  fi
+  p=$(realpath -- "$dir") || return 1
+  load_config
+  while IFS= read -r line; do
+    [[ "${line#* }" == "$p" ]] || continue
+    sess=${line%% *}; win=${sess#*:}; sess=${sess%:*}
+    tmux switch-client -t "$sess" 2>/dev/null
+    tmux select-window -t "$win"
+    return
+  done < <(tmux list-windows -a -F '#{session_id}:#{window_id} #{@agent_project}')
+  id=$(tmux new-window -P -F '#{window_id}' -n "${p##*/}" -c "$p" -- \
+         "${AGENT_TMUX_AGENT:-agent}" "${mode[@]}" "${agent_args[@]}" "$p") || return 1
+  tmux set -w -t "$id" remain-on-exit failed
+}
+
 case "${1-}" in
   list) cmd_list ;;
+  open) shift; cmd_open "$@" ;;
   *)    usage ;;
 esac

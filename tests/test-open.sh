@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2329  # helpers are called through check/wait_for
+# agent-tmux open: switch to the project's window (any session on the
+# server), or open a new window running agent there.
+# shellcheck source=tests/lib.sh disable=SC1091
+. "$(dirname "$0")/lib.sh"
+
+export HOME=$TMPROOT/home XDG_CONFIG_HOME=$TMPROOT/home/.config
+mkdir -p "$XDG_CONFIG_HOME/agent-tmux" "$HOME/src/b c" "$HOME/src/other"
+echo 'agent_args=(--claude --web)' > "$XDG_CONFIG_HOME/agent-tmux/config"
+proj=$(realpath "$HOME/src/b c")
+other=$(realpath "$HOME/src/other")
+
+stub=$TMPROOT/agent-stub
+cat > "$stub" <<S
+#!/usr/bin/env bash
+printf '%s\n' "\$@" > "$TMPROOT/args"
+sleep 60
+S
+chmod +x "$stub"
+export AGENT_TMUX_AGENT=$stub
+
+srv=$(tmux_srv)
+t() { tmux -L "$srv" "$@"; }
+t -f /dev/null new -d -s s1 -x 100 -y 30
+t new -d -s s2
+t neww -d -t s2
+sock=$(t display -p '#{socket_path}')
+# A client attached to s1, as when the picker runs from a popup
+script -qc "tmux -L $srv attach -t s1" /dev/null > /dev/null 2>&1 < /dev/null &
+client_up() { [ -n "$(t lsc -F x)" ]; }
+wait_for 3 client_up || { fail setup "no client"; finish; }
+TMUX_PANE=$(t display -p -t s1 '#{pane_id}')
+export TMUX="$sock,1,0" TMUX_PANE
+
+windows() { t list-windows -a | wc -l; }
+
+n0=$(windows)
+"$AGENT_TMUX" open --no-tmux "$HOME/src/b c"; rc=$?
+check test_open_new_rc [ "$rc" = 0 ]
+check test_open_new_window [ "$(windows)" = $((n0 + 1)) ]
+win=$(t list-windows -t s1 -F '#{window_name}|#{window_id}' | grep '^b c|' | cut -d'|' -f2)
+check test_open_new_name [ -n "$win" ]
+args_written() { [ -s "$TMPROOT/args" ]; }
+wait_for 3 args_written
+check test_open_new_args [ "$(cat "$TMPROOT/args" 2>/dev/null)" = "$(printf '%s\n' --no-tmux --claude --web "$proj")" ]
+check test_open_new_cwd [ "$(t display -p -t "$win" '#{pane_current_path}')" = "$proj" ]
+check test_open_new_remain [ "$(t show -wv -t "$win" remain-on-exit)" = failed ]
+
+# Already open in another session: switch there, no new window
+target=$(t display -p -t s2:1 '#{window_id}')
+t set -w -t "$target" @agent_project "$other"
+n1=$(windows)
+"$AGENT_TMUX" open "$HOME/src/other"; rc=$?
+check test_open_existing_rc [ "$rc" = 0 ]
+check test_open_existing_no_new_window [ "$(windows)" = "$n1" ]
+check test_open_existing_client_session [ "$(t lsc -F '#{client_session}')" = s2 ]
+check test_open_existing_active_window [ "$(t display -p -t s2 '#{window_id}')" = "$target" ]
+
+err=$("$AGENT_TMUX" open "$HOME/nope" 2>&1); rc=$?
+check test_open_missing_dir_rc [ "$rc" = 1 ]
+check test_open_missing_dir_msg grep -q 'not a directory' <<< "$err"
+
+(unset TMUX; "$AGENT_TMUX" open "$HOME/src/other" 2>/dev/null); rc=$?
+check test_open_outside_tmux [ "$rc" = 1 ]
+
+finish
