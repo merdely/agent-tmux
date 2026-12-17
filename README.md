@@ -24,7 +24,11 @@ sandboxes in tmux, one window per project.
    `PATH` lacks it: see the `Exec` line in step 3, then restart the server
    (`tmux -L agent kill-server`). Esc closes the popup.
 2. Copy `tmux.conf.agent` to `~/.config/tmux/tmux.conf.agent`. It sources
-   your `~/.config/tmux/tmux.conf` and adds the bindings below.
+   your `~/.config/tmux/tmux.conf` and adds the bindings below. It also
+   sets `extended-keys always`, so Ctrl+Return and Shift+Return reach
+   Claude Code in no-tmux mode (with only `on`, tmux turns them into a
+   plain Enter there). It applies to windows created after it's set:
+   restart the server (`tmux -L agent kill-server`) after changing it.
 3. Start the agent tmux from `term-agent.desktop`:
 
    ```
@@ -68,14 +72,19 @@ A repo is a directory with `.git` (a directory, or a file for worktrees
 and submodules). Repos inside a repo aren't listed, and overlapping or
 symlinked entries list each repo once.
 
-The picker's default mode is agent's `use_tmux`
-(`~/.config/agent-sandbox/config`); Ctrl+T opens in the other one.
+The picker's header shows what Enter will open with, e.g.
+`mode: no-tmux · agent: claude`. Every `prefix t` starts from agent's own
+config (`use_tmux` and `default_agent` in `~/.config/agent-sandbox/config`).
+**Ctrl+T** toggles the mode and **Ctrl+O** cycles the agent (claude →
+opencode → pi) for that picker only; what you typed stays. The chosen
+agent wins over one in `agent_args`. A project that is already open is
+just switched to (its sandbox is running already).
 
 ## Keys
 
 | Where | Key | Does |
 |---|---|---|
-| outer tmux | `prefix t` | project picker (Enter open, Ctrl+T open in the other mode, Esc cancel) |
+| outer tmux | `prefix t` | project picker (Enter open, Ctrl+T toggle mode, Ctrl+O cycle agent, Esc cancel) |
 | outer, tmux-mode window | `prefix [` | the sandbox tmux's copy mode (it has the scrollback) |
 | outer, tmux-mode window | `prefix a` | toggle the popup shell in the sandbox |
 | tmux mode, directly | `C-F10` / `C-F11` | copy mode / popup shell |
@@ -90,7 +99,8 @@ In other windows, `prefix [` is plain copy mode and `prefix a` does nothing.
 
 ```
 agent-tmux pick                         the picker (run in a tmux popup)
-agent-tmux open [--tmux|--no-tmux] DIR  switch to DIR's window, or open one
+agent-tmux open [--tmux|--no-tmux] [--claude|--opencode|--pi] DIR
+                                        switch to DIR's window, or open one
 agent-tmux list                         the picker's lines
 ```
 

@@ -4,6 +4,12 @@
 #   tmux -L agent -f ~/.config/tmux/tmux.conf.agent new -A -s agent
 source-file ~/.config/tmux/tmux.conf
 
+# Pass Ctrl/Shift+Return (and other modified keys) to every pane, also to
+# programs that don't ask for them the way tmux expects, like Claude Code
+# running without the sandbox's tmux. Applies to panes created after it is
+# set, so restart the server (tmux -L agent kill-server) after changing it.
+set -s extended-keys always
+
 # prefix t: project picker. -EE closes the popup only when the picker
 # succeeds, so an error (agent-tmux not on tmux's PATH, say) stays visible.
 # A tmux started from a desktop file may lack your shell's PATH: start it

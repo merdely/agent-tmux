@@ -36,14 +36,15 @@ export TMUX="$sock,1,0" TMUX_PANE
 windows() { t list-windows -a | wc -l; }
 
 n0=$(windows)
-"$AGENT_TMUX" open --no-tmux "$HOME/src/b c"; rc=$?
+"$AGENT_TMUX" open --no-tmux --pi "$HOME/src/b c"; rc=$?
 check test_open_new_rc [ "$rc" = 0 ]
 check test_open_new_window [ "$(windows)" = $((n0 + 1)) ]
 win=$(t list-windows -t s1 -F '#{window_name}|#{window_id}' | grep '^b c|' | cut -d'|' -f2)
 check test_open_new_name [ -n "$win" ]
 args_written() { [ -s "$TMPROOT/args" ]; }
 wait_for 3 args_written
-check test_open_new_args [ "$(cat "$TMPROOT/args" 2>/dev/null)" = "$(printf '%s\n' --no-tmux --claude --web "$proj")" ]
+# the chosen agent comes after agent_args, so it wins
+check test_open_new_args [ "$(cat "$TMPROOT/args" 2>/dev/null)" = "$(printf '%s\n' --no-tmux --claude --web --pi "$proj")" ]
 check test_open_new_cwd [ "$(t display -p -t "$win" '#{pane_current_path}')" = "$proj" ]
 check test_open_new_remain [ "$(t show -wv -t "$win" remain-on-exit)" = failed ]
 

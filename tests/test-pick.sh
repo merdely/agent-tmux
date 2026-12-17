@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2329  # helpers are called through check
-# agent-tmux pick: fzf over list; Enter opens in agent's default mode,
-# Ctrl+T in the other one. And tmux.conf.agent's bindings.
+# agent-tmux pick: fzf over list. Mode and agent start from agent's config;
+# Ctrl+T toggles the mode, Ctrl+O cycles the agent. And tmux.conf.agent.
 # shellcheck source=tests/lib.sh disable=SC1091
 . "$(dirname "$0")/lib.sh"
 ROOT=$(dirname "$AGENT_TMUX")
@@ -12,12 +12,14 @@ mkdir -p "$XDG_CONFIG_HOME/agent-tmux" "$HOME/src/a/.git" "$TMPROOT/bin"
 echo "project_dirs=(\"$HOME/src\")" > "$XDG_CONFIG_HOME/agent-tmux/config"
 a=$(realpath "$HOME/src/a")
 
-# fzf stub: keep its input, print FZF_STUB_OUT, exit FZF_STUB_RC
+# fzf stub: call N records its arguments (args.N) and input (in.N),
+# prints out.N and exits with rc.N (default 0)
 cat > "$TMPROOT/bin/fzf" <<S
 #!/usr/bin/env bash
-cat > "$TMPROOT/fzf.in"
-printf '%s' "\$FZF_STUB_OUT"
-exit "\${FZF_STUB_RC:-0}"
+d=$TMPROOT/fzf; n=\$(( \$(cat "\$d/count" 2>/dev/null || echo 0) + 1 )); echo "\$n" > "\$d/count"
+printf '%s\n' "\$@" > "\$d/args.\$n"; cat > "\$d/in.\$n"
+cat "\$d/out.\$n" 2>/dev/null
+exit "\$(cat "\$d/rc.\$n" 2>/dev/null || echo 0)"
 S
 cat > "$TMPROOT/open-stub" <<S
 #!/usr/bin/env bash
@@ -27,26 +29,67 @@ chmod +x "$TMPROOT/bin/fzf" "$TMPROOT/open-stub"
 export PATH="$TMPROOT/bin:$PATH" AGENT_TMUX_OPEN_CMD=$TMPROOT/open-stub
 line=$(printf ' \t~/src/a\t%s' "$a")
 opened() { cat "$TMPROOT/open.args" 2>/dev/null; }
+# fzf_says OUT...: the outputs of successive fzf calls (query, key, selection)
+fzf_says() {
+  local n=0 o
+  rm -rf "$TMPROOT/fzf" "$TMPROOT/open.args"; mkdir -p "$TMPROOT/fzf"
+  for o in "$@"; do n=$((n + 1)); printf '%s\n' "$o" > "$TMPROOT/fzf/out.$n"; done
+}
+calls() { cat "$TMPROOT/fzf/count"; }
+header() { grep -A2 -x -- '--header' "$TMPROOT/fzf/args.$1" | tail -2; }  # two lines
+query_arg() { grep -x -- '--query=.*' "$TMPROOT/fzf/args.$1"; }
+asb=$HOME/.config/agent-sandbox; mkdir -p "$asb"
 
-rm -f "$TMPROOT/open.args"
-FZF_STUB_OUT=$(printf '\n%s\n' "$line") "$AGENT_TMUX" pick
-check test_fzf_gets_list grep -qxF "$line" "$TMPROOT/fzf.in"
-check test_enter_opens_default [ "$(opened)" = "$a" ]
+# Defaults from agent's config: tmux and claude when unset
+rm -f "$asb/config"
+fzf_says "$(printf '\n\n%s' "$line")"
+"$AGENT_TMUX" pick
+check test_fzf_gets_list grep -qxF "$line" "$TMPROOT/fzf/in.1"
+check test_header_defaults grep -qF 'mode: tmux · agent: claude' <<< "$(header 1)"
+check test_header_keys grep -qF 'enter open · ctrl-t mode · ctrl-o agent · esc cancel' <<< "$(header 1)"
+check test_enter_passes_mode_and_agent [ "$(opened)" = "$(printf '%s\n' --tmux --claude "$a")" ]
 
-rm -f "$TMPROOT/open.args"
-FZF_STUB_OUT=$(printf 'ctrl-t\n%s\n' "$line") "$AGENT_TMUX" pick
-check test_ctrl_t_flips_default_tmux [ "$(opened)" = "$(printf '%s\n' --no-tmux "$a")" ]
+printf 'use_tmux=false\ndefault_agent=pi\n' > "$asb/config"
+fzf_says "$(printf '\n\n%s' "$line")"
+"$AGENT_TMUX" pick
+check test_header_from_config grep -qF 'mode: no-tmux · agent: pi' <<< "$(header 1)"
+check test_enter_uses_config [ "$(opened)" = "$(printf '%s\n' --no-tmux --pi "$a")" ]
 
-mkdir -p "$HOME/.config/agent-sandbox"
-echo 'use_tmux=false' > "$HOME/.config/agent-sandbox/config"
-rm -f "$TMPROOT/open.args"
-FZF_STUB_OUT=$(printf 'ctrl-t\n%s\n' "$line") "$AGENT_TMUX" pick
-check test_ctrl_t_flips_use_tmux_false [ "$(opened)" = "$(printf '%s\n' --tmux "$a")" ]
+# Ctrl+T toggles the mode for this picker session; the query is kept
+fzf_says "$(printf 'qq\nctrl-t\n')" "$(printf 'qq\nctrl-t\n')" "$(printf 'qq\nctrl-t\n')" "$(printf 'qq\n\n%s' "$line")"
+"$AGENT_TMUX" pick
+check test_ctrl_t_reopens_picker [ "$(calls)" = 4 ]
+check test_ctrl_t_header_tmux grep -qF 'mode: tmux · agent: pi' <<< "$(header 2)"
+check test_ctrl_t_header_back grep -qF 'mode: no-tmux · agent: pi' <<< "$(header 3)"
+check test_ctrl_t_keeps_query [ "$(query_arg 2)" = '--query=qq' ]
+check test_ctrl_t_opens_toggled [ "$(opened)" = "$(printf '%s\n' --tmux --pi "$a")" ]
 
-rm -f "$TMPROOT/open.args"
-FZF_STUB_OUT='' FZF_STUB_RC=130 "$AGENT_TMUX" pick; rc=$?
+# Ctrl+O cycles claude -> opencode -> pi -> claude
+rm -f "$asb/config"
+fzf_says "$(printf '\nctrl-o\n')" "$(printf '\nctrl-o\n')" "$(printf '\nctrl-o\n')" "$(printf '\n\n%s' "$line")"
+"$AGENT_TMUX" pick
+check test_ctrl_o_opencode grep -qF 'agent: opencode' <<< "$(header 2)"
+check test_ctrl_o_pi grep -qF 'agent: pi' <<< "$(header 3)"
+check test_ctrl_o_wraps grep -qF 'agent: claude' <<< "$(header 4)"
+check test_ctrl_o_opens_chosen [ "$(opened)" = "$(printf '%s\n' --tmux --claude "$a")" ]
+
+# A default_agent outside the cycle (bash) starts the picker at claude
+echo 'default_agent=bash' > "$asb/config"
+fzf_says "$(printf '\n\n%s' "$line")"
+"$AGENT_TMUX" pick
+check test_agent_outside_cycle grep -qF 'agent: claude' <<< "$(header 1)"
+
+# Esc: nothing opened
+fzf_says ''; echo 130 > "$TMPROOT/fzf/rc.1"
+"$AGENT_TMUX" pick; rc=$?
 check test_cancel_rc [ "$rc" = 0 ]
 check test_cancel_no_open [ ! -e "$TMPROOT/open.args" ]
+
+# No match + Enter: fzf prints the query and exits 1; nothing opened
+fzf_says "$(printf 'zz\n\n')"; echo 1 > "$TMPROOT/fzf/rc.1"
+"$AGENT_TMUX" pick; rc=$?
+check test_no_match_rc [ "$rc" = 0 ]
+check test_no_match_no_open [ ! -e "$TMPROOT/open.args" ]
 
 echo "project_dirs=(\"$HOME/none\")" > "$XDG_CONFIG_HOME/agent-tmux/config"
 out=$("$AGENT_TMUX" pick < /dev/null 2>&1); rc=$?
@@ -74,6 +117,8 @@ check test_conf_picker_key grep -q 'agent-tmux pick' <<< "$(keys t)"
 check test_conf_copy_key grep -q 'C-F10' <<< "$(keys '[')"
 check test_conf_shell_key grep -q 'C-F11' <<< "$(keys a)"
 check test_conf_user_config_loaded [ "$(tmux -L "$srv" show -gv base-index)" = 1 ]
+# Ctrl/Shift+Return reach no-tmux agents (panes that never ask for them)
+check test_conf_extended_keys_always [ "$(tmux -L "$srv" show -sv extended-keys)" = always ]
 
 # Pressing prefix t in a real client: when agent-tmux can't be found, the
 # popup must stay open with the error instead of flashing shut
