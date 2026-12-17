@@ -74,4 +74,18 @@ check test_conf_copy_key grep -q 'C-F10' <<< "$(keys '[')"
 check test_conf_shell_key grep -q 'C-F11' <<< "$(keys a)"
 check test_conf_user_config_loaded [ "$(tmux -L "$srv" show -gv base-index)" = 1 ]
 
+# Pressing prefix t in a real client: when agent-tmux can't be found, the
+# popup must stay open with the error instead of flashing shut
+srv2=$(tmux_srv) term=$(tmux_srv)
+PATH=/usr/bin:/bin tmux -L "$srv2" -f "$ROOT/tmux.conf.agent" new -d -s agent -x 120 -y 30
+tmux -L "$term" -f /dev/null new -d -s term -x 120 -y 30 -- \
+  env -u TMUX TERM=xterm-256color tmux -L "$srv2" attach -t agent
+attached() { [ -n "$(tmux -L "$srv2" lsc -F x)" ]; }
+wait_for 3 attached
+tmux -L "$term" send -t term C-b t
+popup_error() { tmux -L "$term" capturep -p -t term | grep -q 'agent-tmux.*not found'; }
+# still there a second later (with -E alone it flashes and closes)
+sleep 1
+check test_picker_missing_command_visible popup_error
+
 finish

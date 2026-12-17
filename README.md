@@ -18,8 +18,12 @@ sandboxes in tmux, one window per project.
 
 ## Install
 
-1. Put `agent-tmux` on your `PATH` (it needs `fzf` and `tmux` ≥ 3.2, and
+1. Put `agent-tmux` on the `PATH` the agent tmux server starts with (it needs `fzf` and `tmux` ≥ 3.2, and
    `agent` from agent-sandbox with the matching changes).
+   A tmux started from a desktop file often gets a shorter `PATH` than
+   your shell (no `~/.local/bin`, say). If `prefix t` shows
+   `agent-tmux: command not found`, put the full path in the `bind t` line
+   of `tmux.conf.agent`. Esc closes the popup.
 2. Copy `tmux.conf.agent` to `~/.config/tmux/tmux.conf.agent`. It sources
    your `~/.config/tmux/tmux.conf` and adds the bindings below.
 3. Start the agent tmux from `term-agent.desktop`:

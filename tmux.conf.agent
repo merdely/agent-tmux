@@ -4,8 +4,11 @@
 #   tmux -L agent -f ~/.config/tmux/tmux.conf.agent new -A -s agent
 source-file ~/.config/tmux/tmux.conf
 
-# prefix t: project picker
-bind t display-popup -E -w 80% -h 70% "agent-tmux pick"
+# prefix t: project picker. -EE closes the popup only when the picker
+# succeeds, so an error (agent-tmux not on tmux's PATH, say) stays visible.
+# tmux started from a desktop file may have a shorter PATH than your shell:
+# use the full path to agent-tmux here if needed.
+bind t display-popup -EE -w 80% -h 70% "agent-tmux pick"
 
 # In windows running a sandbox in tmux mode, copy mode and the shell
 # belong to the sandbox's tmux (it has the scrollback): send it its keys
