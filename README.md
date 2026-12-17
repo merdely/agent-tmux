@@ -20,18 +20,20 @@ sandboxes in tmux, one window per project.
 
 1. Put `agent-tmux` on the `PATH` the agent tmux server starts with (it needs `fzf` and `tmux` ≥ 3.2, and
    `agent` from agent-sandbox with the matching changes).
-   A tmux started from a desktop file often gets a shorter `PATH` than
-   your shell (no `~/.local/bin`, say). If `prefix t` shows
-   `agent-tmux: command not found`, put the full path in the `bind t` line
-   of `tmux.conf.agent`. Esc closes the popup.
+   If `prefix t` shows `command not found: agent-tmux`, the tmux server's
+   `PATH` lacks it: see the `Exec` line in step 3, then restart the server
+   (`tmux -L agent kill-server`). Esc closes the popup.
 2. Copy `tmux.conf.agent` to `~/.config/tmux/tmux.conf.agent`. It sources
    your `~/.config/tmux/tmux.conf` and adds the bindings below.
 3. Start the agent tmux from `term-agent.desktop`:
 
    ```
-   Exec=kitty --config <your agent kitty conf> tmux -L agent -f ~/.config/tmux/tmux.conf.agent new -A -s agent
+   Exec=kitty --config <your agent kitty conf> zsh -ic 'exec tmux -L agent -f ~/.config/tmux/tmux.conf.agent new -A -s agent'
    ```
 
+   `zsh -ic` starts the tmux server with your interactive shell's `PATH`
+   (a desktop launch usually lacks folders your `.zshrc` adds, like
+   `~/.local/bin`), so it finds `agent-tmux` and the picker finds `agent`.
    `-L agent` gives it its own tmux server. tmux ignores `-f` when a
    server is already running on the socket, so without it your
    overrides wouldn't load whenever another tmux was open.
