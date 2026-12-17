@@ -147,6 +147,11 @@ default_use_tmux() {
 # other one (an open project is just switched to either way).
 cmd_pick() {
   local lines out key sel p flag=()
+  if ! command -v fzf > /dev/null; then
+    echo "$progname: the picker needs fzf (not found on PATH)" >&2
+    read -r -p 'Press Enter ' _ || true
+    return 1
+  fi
   load_config
   lines=$(cmd_list)
   if [[ -z "$lines" ]]; then

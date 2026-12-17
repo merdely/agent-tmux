@@ -53,6 +53,16 @@ out=$("$AGENT_TMUX" pick < /dev/null 2>&1); rc=$?
 check test_empty_list_message grep -qF "no git repos under: $HOME/none" <<< "$out"
 check test_empty_list_rc [ "$rc" = 0 ]
 
+# No fzf: say so (the popup would otherwise just flash)
+echo "project_dirs=(\"$HOME/src\")" > "$XDG_CONFIG_HOME/agent-tmux/config"
+mkdir -p "$TMPROOT/nofzf"
+for c in bash tmux realpath find xargs sort cut grep sed mkdir cat dirname; do
+  ln -sf "$(command -v "$c")" "$TMPROOT/nofzf/$c"
+done
+out=$(PATH=$TMPROOT/nofzf "$AGENT_TMUX" pick < /dev/null 2>&1); rc=$?
+check test_missing_fzf_message grep -q 'needs fzf' <<< "$out"
+check test_missing_fzf_rc [ "$rc" = 1 ]
+
 # tmux.conf.agent on top of the user's tmux.conf
 mkdir -p "$HOME/.config/tmux"
 cp "$ROOT/dot_config/tmux/tmux.conf" "$HOME/.config/tmux/tmux.conf"
