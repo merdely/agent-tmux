@@ -51,6 +51,7 @@ check test_cancel_no_open [ ! -e "$TMPROOT/open.args" ]
 echo "project_dirs=(\"$HOME/none\")" > "$XDG_CONFIG_HOME/agent-tmux/config"
 out=$("$AGENT_TMUX" pick < /dev/null 2>&1); rc=$?
 check test_empty_list_message grep -qF "no git repos under: $HOME/none" <<< "$out"
+check test_empty_list_names_config grep -qF "$XDG_CONFIG_HOME/agent-tmux/config" <<< "$out"
 check test_empty_list_rc [ "$rc" = 0 ]
 
 # No fzf: say so (the popup would otherwise just flash)

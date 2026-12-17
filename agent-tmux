@@ -156,6 +156,7 @@ cmd_pick() {
   lines=$(cmd_list)
   if [[ -z "$lines" ]]; then
     printf 'no git repos under: %s\n' "${project_dirs[*]}"
+    printf 'set project_dirs (and project_max_depth) in %s\n' "$config_file"
     read -r -p 'Press Enter ' _ || true
     return 0
   fi
