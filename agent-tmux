@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# agent-tmux: pick a git project and open it in a tmux window running
+# agent (agent-sandbox), or switch to its window when it is already open.
+#
+#   agent-tmux pick                         fzf picker (run it in a tmux popup)
+#   agent-tmux open [--tmux|--no-tmux] DIR  switch to DIR's window, or open one
+#   agent-tmux list                         the picker's lines
+#
+# Config: ${XDG_CONFIG_HOME:-~/.config}/agent-tmux/config (bash)
+set -u
+progname=agent-tmux
+config_file=${XDG_CONFIG_HOME:-$HOME/.config}/$progname/config
+
+usage() {
+  sed -n '2,8s/^# \{0,1\}//p' "$0" >&2
+  exit 2
+}
+
+write_default_config() {
+  [[ -e "$config_file" ]] && return 0
+  mkdir -p -- "${config_file%/*}" || return 1
+  cat > "$config_file" <<'EOF'
+# agent-tmux configuration (bash). The commented values are the defaults.
+
+# Directories searched for git repos (a directory with .git, or a .git file
+# for worktrees and submodules). Repos inside a repo aren't listed.
+# project_dirs=("$HOME/src")
+
+# How many levels below each project_dirs entry a repo may be
+# project_max_depth=4
+
+# Options for agent, before the workspace, e.g. (--claude) or (--pi --web)
+# agent_args=()
+EOF
+  echo "$progname: created $config_file" >&2
+}
+
+load_config() {
+  project_dirs=("$HOME/src")
+  project_max_depth=4
+  # shellcheck disable=SC2034  # used by cmd_open
+  agent_args=()
+  write_default_config
+  # shellcheck disable=SC1090
+  [[ -r "$config_file" ]] && source "$config_file"
+  if [[ ! "$project_max_depth" =~ ^[0-9]+$ ]]; then
+    echo "$progname: project_max_depth must be a number - using 4" >&2
+    project_max_depth=4
+  fi
+}
+
+# Project directories (realpaths), one per line, sorted and unique. Repos
+# under another listed repo are dropped; paths with a tab or newline are
+# skipped (they can't go through the picker's lines).
+find_projects() {
+  local d real p q
+  local -a found=()
+  local -A seen=()
+  for d in "${project_dirs[@]}"; do
+    real=$(realpath -e -- "$d" 2>/dev/null) && [[ -d "$real" ]] || continue
+    while IFS= read -r -d '' p; do
+      found+=("$p")
+    done < <(find "$real" -maxdepth "$((project_max_depth + 1))" -name .git -prune -printf '%h\0' 2>/dev/null)
+  done
+  (( ${#found[@]} )) || return 0
+  while IFS= read -r -d '' p; do
+    [[ "$p" == *$'\t'* || "$p" == *$'\n'* ]] && continue
+    seen[$p]=1
+  done < <(printf '%s\0' "${found[@]}" | xargs -0 realpath -z -- 2>/dev/null)
+  for p in "${!seen[@]}"; do
+    q=$p
+    while [[ "$q" == */* && "$q" != / ]]; do
+      q=${q%/*}; [[ -z "$q" ]] && q=/
+      [[ -n "${seen[$q]-}" ]] && continue 2
+      [[ "$q" == / ]] && break
+    done
+    printf '%s\n' "$p"
+  done | LC_ALL=C sort
+}
+
+# @agent_project of every window on this tmux server
+open_projects() {
+  [[ -n "${TMUX:-}" ]] || return 0
+  tmux list-windows -a -F '#{@agent_project}' 2>/dev/null | grep -v '^$' | LC_ALL=C sort -u
+}
+
+# Lines for the picker: MARKER<tab>DISPLAY<tab>REALPATH, open ones first
+cmd_list() {
+  local p disp home_real
+  local -A open=()
+  load_config
+  home_real=$(realpath -- "$HOME" 2>/dev/null || printf '%s' "$HOME")
+  while IFS= read -r p; do open[$p]=1; done < <(open_projects)
+  while IFS= read -r p; do
+    disp=$p
+    if [[ "$p" == "$home_real" || "$p" == "$home_real"/* ]]; then
+      disp="~${p#"$home_real"}"
+    fi
+    if [[ -n "${open[$p]-}" ]]; then
+      printf '0\t●\t%s\t%s\n' "$disp" "$p"
+    else
+      printf '1\t \t%s\t%s\n' "$disp" "$p"
+    fi
+  done < <(find_projects) | LC_ALL=C sort -t $'\t' -k1,1 -k3,3 | cut -f2-
+}
+
+case "${1-}" in
+  list) cmd_list ;;
+  *)    usage ;;
+esac
