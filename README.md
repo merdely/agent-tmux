@@ -80,11 +80,17 @@ opencode → pi) for that picker only; what you typed stays. The chosen
 agent wins over one in `agent_args`. A project that is already open is
 just switched to (its sandbox is running already).
 
+To open something outside your project directories, type its path and
+press **Alt+Enter**: `~/scratch/idea`, `/srv/thing`, or a path relative to
+your home. It doesn't have to be a git repo, and a missing directory is
+created. Plain Enter opens a typed path only when nothing in the list
+matches and the directory already exists (a typo never creates one).
+
 ## Keys
 
 | Where | Key | Does |
 |---|---|---|
-| outer tmux | `prefix t` | project picker (Enter open, Ctrl+T toggle mode, Ctrl+O cycle agent, Esc cancel) |
+| outer tmux | `prefix t` | project picker (Enter open, Alt+Enter open typed path, Ctrl+T toggle mode, Ctrl+O cycle agent, Esc cancel) |
 | outer, tmux-mode window | `prefix [` | the sandbox tmux's copy mode (it has the scrollback) |
 | outer, tmux-mode window | `prefix a` | toggle the popup shell in the sandbox |
 | tmux mode, directly | `C-F10` / `C-F11` | copy mode / popup shell |

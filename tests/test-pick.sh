@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2329  # helpers are called through check
+# shellcheck disable=SC2329,SC2088  # helpers run via check; literal ~ is typed input
 # agent-tmux pick: fzf over list. Mode and agent start from agent's config;
 # Ctrl+T toggles the mode, Ctrl+O cycles the agent. And tmux.conf.agent.
 # shellcheck source=tests/lib.sh disable=SC1091
@@ -46,7 +46,7 @@ fzf_says "$(printf '\n\n%s' "$line")"
 "$AGENT_TMUX" pick
 check test_fzf_gets_list grep -qxF "$line" "$TMPROOT/fzf/in.1"
 check test_header_defaults grep -qF 'mode: tmux · agent: claude' <<< "$(header 1)"
-check test_header_keys grep -qF 'enter open · ctrl-t mode · ctrl-o agent · esc cancel' <<< "$(header 1)"
+check test_header_keys grep -qF 'enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · esc cancel' <<< "$(header 1)"
 check test_enter_passes_mode_and_agent [ "$(opened)" = "$(printf '%s\n' --tmux --claude "$a")" ]
 
 printf 'use_tmux=false\ndefault_agent=pi\n' > "$asb/config"
@@ -78,6 +78,37 @@ echo 'default_agent=bash' > "$asb/config"
 fzf_says "$(printf '\n\n%s' "$line")"
 "$AGENT_TMUX" pick
 check test_agent_outside_cycle grep -qF 'agent: claude' <<< "$(header 1)"
+
+# Alt+Enter: open the typed path, whatever is highlighted
+rm -f "$asb/config"
+mkdir -p "$HOME/elsewhere/proj"
+fzf_says "$(printf '~/elsewhere/proj\nalt-enter\n%s' "$line")"
+"$AGENT_TMUX" pick
+check test_alt_enter_tilde [ "$(opened)" = "$(printf '%s\n' --tmux --claude "$HOME/elsewhere/proj")" ]
+
+fzf_says "$(printf '%s\nalt-enter\n' "$HOME/elsewhere/proj")"
+"$AGENT_TMUX" pick
+check test_alt_enter_absolute [ "$(opened)" = "$(printf '%s\n' --tmux --claude "$HOME/elsewhere/proj")" ]
+
+fzf_says "$(printf ' new/dir \nalt-enter\n')"
+"$AGENT_TMUX" pick
+check test_alt_enter_creates_missing [ -d "$HOME/new/dir" ]
+check test_alt_enter_relative_to_home [ "$(opened)" = "$(printf '%s\n' --tmux --claude "$HOME/new/dir")" ]
+
+fzf_says "$(printf '\nalt-enter\n%s' "$line")" "$(printf '\n\n%s' "$line")"
+"$AGENT_TMUX" pick
+check test_alt_enter_empty_query_reshows [ "$(calls)" = 2 ]
+
+# Enter with no match: an existing directory opens; anything else doesn't,
+# and nothing is created
+fzf_says "$(printf '~/elsewhere/proj\n\n')"; echo 1 > "$TMPROOT/fzf/rc.1"
+"$AGENT_TMUX" pick
+check test_enter_no_match_existing_dir [ "$(opened)" = "$(printf '%s\n' --tmux --claude "$HOME/elsewhere/proj")" ]
+
+fzf_says "$(printf 'typo\n\n')"; echo 1 > "$TMPROOT/fzf/rc.1"
+"$AGENT_TMUX" pick
+check test_enter_no_match_missing_not_opened [ ! -e "$TMPROOT/open.args" ]
+check test_enter_no_match_missing_not_created [ ! -e "$HOME/typo" ]
 
 # Esc: nothing opened
 fzf_says ''; echo 130 > "$TMPROOT/fzf/rc.1"

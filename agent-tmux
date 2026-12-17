@@ -156,12 +156,29 @@ agent_defaults() {
   )
 }
 
+# The picker's query as a path: ~ expanded, relative to $HOME, trimmed;
+# empty for an empty query
+typed_path() {
+  local q=$1
+  q=${q#"${q%%[![:space:]]*}"}; q=${q%"${q##*[![:space:]]}"}
+  [[ -n "$q" ]] || return 0
+  # shellcheck disable=SC2088  # a literal ~ typed by the user
+  case $q in
+    "~")   q=$HOME ;;
+    "~/"*) q=$HOME/${q#"~/"} ;;
+    /*)    ;;
+    *)     q=$HOME/$q ;;
+  esac
+  realpath -m -- "$q"
+}
+
 # pick: fzf over list. Mode and agent start from agent's config and show
 # in the header; Ctrl+T toggles the mode and Ctrl+O cycles the agent for
-# this picker session (fzf restarts with the same query). An open project
-# is just switched to.
+# this picker session (fzf restarts with the same query). Alt+Enter opens
+# the typed path (created when missing); Enter with no match opens it only
+# when it is an existing directory. An open project is just switched to.
 cmd_pick() {
-  local lines out rc query key sel p mode which i
+  local lines out rc query key sel p mode which i typed
   if ! command -v fzf > /dev/null; then
     echo "$progname: the picker needs fzf (not found on PATH)" >&2
     read -r -p 'Press Enter ' _ || true
@@ -179,8 +196,8 @@ cmd_pick() {
   query=
   while :; do
     out=$(fzf --delimiter=$'\t' --with-nth=1,2 --no-sort --reverse \
-            --print-query --query="$query" --expect=ctrl-t,ctrl-o \
-            --header "mode: $mode · agent: $which"$'\n''enter open · ctrl-t mode · ctrl-o agent · esc cancel' \
+            --print-query --query="$query" --expect=ctrl-t,ctrl-o,alt-enter \
+            --header "mode: $mode · agent: $which"$'\n''enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · esc cancel' \
             <<< "$lines")
     rc=$?
     (( rc == 130 )) && return 0
@@ -198,8 +215,19 @@ cmd_pick() {
         which=${agents[(i + 1) % ${#agents[@]}]}
         continue ;;
     esac
-    [[ -n "$sel" ]] || return 0
-    p=$(cut -f3 <<< "$sel")
+    typed=$(typed_path "$query")
+    if [[ "$key" == alt-enter ]]; then
+      # the typed path, created when missing
+      [[ -n "$typed" ]] || continue
+      mkdir -p -- "$typed" || { read -r -p 'Press Enter ' _; return 1; }
+      p=$typed
+    elif [[ -n "$sel" ]]; then
+      p=$(cut -f3 <<< "$sel")
+    elif [[ -n "$typed" && -d "$typed" ]]; then
+      p=$typed    # Enter with no match: an existing directory only
+    else
+      return 0
+    fi
     if [[ -n "${AGENT_TMUX_OPEN_CMD:-}" ]]; then
       "$AGENT_TMUX_OPEN_CMD" "--$mode" "--$which" "$p"
     else
