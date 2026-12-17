@@ -1,0 +1,105 @@
+# agent-tmux
+
+A project picker for running [agent-sandbox](agent-sandbox/README.md)
+sandboxes in tmux, one window per project.
+
+- `prefix t` opens a picker listing the git repos under your project
+  directories. Enter switches to the project's window if it's open,
+  otherwise opens a new window named after the project running `agent`.
+- `agent` names the window itself, so `agent --claude ~/src/proj` typed in
+  any tmux window gets the same treatment.
+- Two sandbox modes, chosen per launch:
+  - **tmux mode** (`agent --tmux`, agent's default): the sandbox runs a
+    tmux you never see: no prefix, no status bar. A popup shell lets you
+    troubleshoot in the sandbox while the agent keeps working.
+  - **no-tmux mode** (`agent --no-tmux`): no tmux in the sandbox at all.
+    **Ctrl+Z** suspends the agent and gives you a shell in the sandbox,
+    `fg` goes back.
+
+## Install
+
+1. Put `agent-tmux` on your `PATH` (it needs `fzf` and `tmux` ≥ 3.2, and
+   `agent` from agent-sandbox with the matching changes).
+2. Copy `tmux.conf.agent` to `~/.config/tmux/tmux.conf.agent`. It sources
+   your `~/.config/tmux/tmux.conf` and adds the bindings below.
+3. Start the agent tmux from `term-agent.desktop`:
+
+   ```
+   Exec=kitty --config <your agent kitty conf> tmux -L agent -f ~/.config/tmux/tmux.conf.agent new -A -s agent
+   ```
+
+   `-L agent` gives it its own tmux server. tmux ignores `-f` when a
+   server is already running on the socket, so without it your
+   overrides wouldn't load whenever another tmux was open.
+4. For selecting text with a plain mouse drag (kitty selects, not tmux),
+   add to that kitty config:
+
+   ```
+   mouse_map left press grabbed mouse_selection normal
+   mouse_map left doublepress grabbed mouse_selection word
+   mouse_map left triplepress grabbed mouse_selection line
+   mouse_map left click grabbed mouse_handle_click selection link
+   ```
+
+   kitty then keeps the left button even while tmux has the mouse; the
+   wheel still goes to tmux. You lose tmux's left-click (focusing a pane,
+   clicking a window in the status bar). Selected text goes to the primary
+   selection; Ctrl+Shift+C copies it (or set `copy_on_select clipboard`).
+   A selection across side-by-side panes takes text from both.
+
+## Config
+
+`~/.config/agent-tmux/config` (bash; `$XDG_CONFIG_HOME` is honoured),
+written with commented defaults on first run:
+
+```sh
+project_dirs=("$HOME/src")  # searched for git repos
+project_max_depth=4         # levels below each entry a repo may be
+agent_args=()               # options for agent, e.g. (--claude)
+```
+
+A repo is a directory with `.git` (a directory, or a file for worktrees
+and submodules). Repos inside a repo aren't listed, and overlapping or
+symlinked entries list each repo once.
+
+The picker's default mode is agent's `use_tmux`
+(`~/.config/agent-sandbox/config`); Ctrl+T opens in the other one.
+
+## Keys
+
+| Where | Key | Does |
+|---|---|---|
+| outer tmux | `prefix t` | project picker (Enter open, Ctrl+T open in the other mode, Esc cancel) |
+| outer, tmux-mode window | `prefix [` | the sandbox tmux's copy mode (it has the scrollback) |
+| outer, tmux-mode window | `prefix a` | toggle the popup shell in the sandbox |
+| tmux mode, directly | `C-F10` / `C-F11` | copy mode / popup shell |
+| tmux mode, directly | `C-F12` | the sandbox tmux's emergency prefix |
+| no-tmux mode | Ctrl+Z, then `fg` | shell in the sandbox, then back to the agent |
+| mouse | wheel | scroll (in tmux mode, the sandbox tmux's scrollback) |
+| mouse | drag | kitty selection (with the kitty lines above) |
+
+In other windows, `prefix [` is plain copy mode and `prefix a` does nothing.
+
+## Commands
+
+```
+agent-tmux pick                         the picker (run in a tmux popup)
+agent-tmux open [--tmux|--no-tmux] DIR  switch to DIR's window, or open one
+agent-tmux list                         the picker's lines
+```
+
+## Check on your machine
+
+These couldn't be tested where agent-tmux was built (no kitty, podman or
+krun there):
+
+- mouse-wheel scrolling reaching the sandbox's tmux through the outer one;
+- the kitty `mouse_map` lines;
+- Ctrl+Z in opencode (Claude Code and pi were tested);
+- the picker with the real fzf (tests use a stand-in).
+
+## Tests
+
+```
+bash tests/run.sh
+```

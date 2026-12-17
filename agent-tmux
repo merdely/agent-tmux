@@ -133,7 +133,46 @@ cmd_open() {
   tmux set -w -t "$id" remain-on-exit failed
 }
 
+# agent's default mode: use_tmux from its config (true unless set false)
+default_use_tmux() {
+  (
+    use_tmux=true
+    # shellcheck disable=SC1091
+    source "$HOME/.config/agent-sandbox/config" > /dev/null 2>&1
+    [[ "$use_tmux" == false ]] && echo false || echo true
+  )
+}
+
+# pick: fzf over list. Enter opens in agent's default mode, Ctrl+T in the
+# other one (an open project is just switched to either way).
+cmd_pick() {
+  local lines out key sel p flag=()
+  load_config
+  lines=$(cmd_list)
+  if [[ -z "$lines" ]]; then
+    printf 'no git repos under: %s\n' "${project_dirs[*]}"
+    read -r -p 'Press Enter ' _ || true
+    return 0
+  fi
+  out=$(fzf --delimiter=$'\t' --with-nth=1,2 --expect=ctrl-t --no-sort --reverse \
+          --header='enter open · ctrl-t open in other mode · esc cancel' <<< "$lines") || return 0
+  [[ "$out" == *$'\n'* ]] || return 0
+  key=${out%%$'\n'*}
+  sel=${out#*$'\n'}; sel=${sel%%$'\n'*}
+  [[ -n "$sel" ]] || return 0
+  p=$(cut -f3 <<< "$sel")
+  if [[ "$key" == ctrl-t ]]; then
+    if [[ "$(default_use_tmux)" == true ]]; then flag=(--no-tmux); else flag=(--tmux); fi
+  fi
+  if [[ -n "${AGENT_TMUX_OPEN_CMD:-}" ]]; then
+    "$AGENT_TMUX_OPEN_CMD" "${flag[@]}" "$p"
+  else
+    cmd_open "${flag[@]}" "$p"
+  fi
+}
+
 case "${1-}" in
+  pick) cmd_pick ;;
   list) cmd_list ;;
   open) shift; cmd_open "$@" ;;
   *)    usage ;;

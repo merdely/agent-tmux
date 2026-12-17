@@ -1,0 +1,13 @@
+# tmux for agent work: your usual config, plus the agent-tmux bindings.
+# Start it on its own server, so this file is read even when another tmux
+# is already running:
+#   tmux -L agent -f ~/.config/tmux/tmux.conf.agent new -A -s agent
+source-file ~/.config/tmux/tmux.conf
+
+# prefix t: project picker
+bind t display-popup -E -w 80% -h 70% "agent-tmux pick"
+
+# In windows running a sandbox in tmux mode, copy mode and the shell
+# belong to the sandbox's tmux (it has the scrollback): send it its keys
+bind [ if -F '#{==:#{@agent_mode},tmux}' 'send-keys C-F10' 'copy-mode'
+bind a if -F '#{==:#{@agent_mode},tmux}' 'send-keys C-F11'
