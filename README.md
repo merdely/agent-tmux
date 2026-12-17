@@ -13,8 +13,8 @@ sandboxes in tmux, one window per project.
     tmux you never see: no prefix, no status bar. A popup shell lets you
     troubleshoot in the sandbox while the agent keeps working.
   - **no-tmux mode** (`agent --no-tmux`): no tmux in the sandbox at all.
-    **Ctrl+Z** suspends the agent and gives you a shell in the sandbox,
-    `fg` goes back.
+- In both modes, **Ctrl+Z** suspends the agent and gives you a shell in
+  the sandbox, `fg` goes back.
 
 ## Install
 
@@ -74,7 +74,7 @@ The picker's default mode is agent's `use_tmux`
 | outer, tmux-mode window | `prefix a` | toggle the popup shell in the sandbox |
 | tmux mode, directly | `C-F10` / `C-F11` | copy mode / popup shell |
 | tmux mode, directly | `C-F12` | the sandbox tmux's emergency prefix |
-| no-tmux mode | Ctrl+Z, then `fg` | shell in the sandbox, then back to the agent |
+| both modes | Ctrl+Z, then `fg` | shell in the sandbox (agent paused), then back to the agent |
 | mouse | wheel | scroll (in tmux mode, the sandbox tmux's scrollback) |
 | mouse | drag | kitty selection (with the kitty lines above) |
 
