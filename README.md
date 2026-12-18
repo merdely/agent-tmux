@@ -78,7 +78,8 @@ config (`use_tmux` and `default_agent` in `~/.config/agent-sandbox/config`).
 **Ctrl+T** toggles the mode and **Ctrl+O** cycles the agent (claude →
 opencode → pi) for that picker only; what you typed stays. The chosen
 agent wins over one in `agent_args`. A project that is already open is
-just switched to (its sandbox is running already).
+just switched to (its sandbox is running already). Ctrl+J/Ctrl+K move
+down/up, like Ctrl+N/Ctrl+P, even if `FZF_DEFAULT_OPTS` rebinds them.
 
 To open something outside your project directories, type its path and
 press **Alt+Enter**: `~/scratch/idea`, `/srv/thing`, or a path relative to
@@ -90,7 +91,7 @@ matches and the directory already exists (a typo never creates one).
 
 | Where | Key | Does |
 |---|---|---|
-| outer tmux | `prefix t` | project picker (Enter open, Alt+Enter open typed path, Ctrl+T toggle mode, Ctrl+O cycle agent, Esc cancel) |
+| outer tmux | `prefix t` | project picker (Ctrl+J/K or Ctrl+N/P move, Enter open, Alt+Enter open typed path, Ctrl+T toggle mode, Ctrl+O cycle agent, Esc cancel) |
 | outer, tmux-mode window | `prefix [` | the sandbox tmux's copy mode (it has the scrollback) |
 | outer, tmux-mode window | `prefix a` | toggle the popup shell in the sandbox |
 | tmux mode, directly | `C-F10` / `C-F11` | copy mode / popup shell |

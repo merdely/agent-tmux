@@ -196,6 +196,7 @@ cmd_pick() {
   query=
   while :; do
     out=$(fzf --delimiter=$'\t' --with-nth=1,2 --no-sort --reverse \
+            --bind=ctrl-j:down,ctrl-k:up \
             --print-query --query="$query" --expect=ctrl-t,ctrl-o,alt-enter \
             --header "mode: $mode · agent: $which"$'\n''enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · esc cancel' \
             <<< "$lines")
