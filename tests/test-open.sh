@@ -58,6 +58,27 @@ check test_open_existing_no_new_window [ "$(windows)" = "$n1" ]
 check test_open_existing_client_session [ "$(t lsc -F '#{client_session}')" = s2 ]
 check test_open_existing_active_window [ "$(t display -p -t s2 '#{window_id}')" = "$target" ]
 
+# --noagent: a shell window, marked @shell_project, switched to when open
+n2=$(windows)
+"$AGENT_TMUX" --noagent open "$HOME/src/other"; rc=$?
+check test_noagent_open_rc [ "$rc" = 0 ]
+check test_noagent_ignores_agent_window [ "$(windows)" = $((n2 + 1)) ]
+shwin=$(t list-windows -a -F '#{window_id} #{@shell_project}' | grep " $other\$" | cut -d' ' -f1)
+check test_noagent_marked [ -n "$shwin" ]
+check test_noagent_name [ "$(t display -p -t "$shwin" '#{window_name}')" = other ]
+check test_noagent_cwd [ "$(t display -p -t "$shwin" '#{pane_current_path}')" = "$other" ]
+check test_noagent_runs_shell [ "$(t display -p -t "$shwin" '#{pane_start_command}')" = "" ]
+check test_noagent_no_agent_mark [ -z "$(t show -wv -t "$shwin" @agent_project 2>/dev/null)" ]
+t select-window -t s2:1
+"$AGENT_TMUX" --noagent open "$HOME/src/other"
+check test_noagent_existing_no_new_window [ "$(windows)" = $((n2 + 1)) ]
+check test_noagent_existing_active [ "$(t display -p '#{window_id}')" = "$shwin" ]
+# and agent open doesn't take the shell window for its own
+t set -wu -t "$target" @agent_project
+n3=$(windows)
+"$AGENT_TMUX" open "$HOME/src/other"
+check test_agent_ignores_shell_window [ "$(windows)" = $((n3 + 1)) ]
+
 err=$("$AGENT_TMUX" open "$HOME/nope" 2>&1); rc=$?
 check test_open_missing_dir_rc [ "$rc" = 1 ]
 check test_open_missing_dir_msg grep -q 'not a directory' <<< "$err"

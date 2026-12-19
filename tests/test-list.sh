@@ -40,4 +40,11 @@ check test_open_marked_first [ "$(head -1 <<< "$out")" = "$(printf '●\t~/src/w
 # shellcheck disable=SC2088  # a literal ~ is what list prints
 check test_rest_sorted [ "$(sed 1d <<< "$out" | cut -f2 | tr '\n' '|')" = '~/src/a|~/src/b c|~/src/grp/d|' ]
 
+# --noagent marks the projects open in shell windows instead
+tmux -L "$srv" neww -d -t x
+tmux -L "$srv" set -w -t x:2 @shell_project "$s/a"
+out=$(TMUX="$sock,1,0" "$AGENT_TMUX" --noagent list)
+check test_noagent_marks_shell_windows [ "$(head -1 <<< "$out")" = "$(printf '●\t~/src/a\t%s' "$s/a")" ]
+check test_noagent_one_marked [ "$(grep -c '^●' <<< "$out")" = 1 ]
+
 finish

@@ -139,6 +139,20 @@ out=$(PATH=$TMPROOT/nofzf "$AGENT_TMUX" pick < /dev/null 2>&1); rc=$?
 check test_missing_fzf_message grep -q 'needs fzf' <<< "$out"
 check test_missing_fzf_rc [ "$rc" = 1 ]
 
+# --noagent: no mode or agent; Enter opens a shell window
+printf 'use_tmux=false\ndefault_agent=pi\n' > "$asb/config"
+fzf_says "$(printf '\n\n%s' "$line")"
+"$AGENT_TMUX" --noagent pick
+check test_noagent_header [ "$(grep -A1 -x -- '--header' "$TMPROOT/fzf/args.1" | tail -1)" = 'enter open · alt-enter open typed path · esc cancel' ]
+check test_noagent_expect grep -qx -- '--expect=alt-enter' "$TMPROOT/fzf/args.1"
+check test_noagent_opens_shell [ "$(opened)" = "$(printf '%s\n' --noagent "$a")" ]
+fzf_says "$(printf 'qq\nctrl-t\n')"
+"$AGENT_TMUX" --noagent pick
+check test_noagent_ignores_ctrl_t [ "$(calls)" = 1 ]
+fzf_says "$(printf 'new/shell\nalt-enter\n')"
+"$AGENT_TMUX" --noagent pick
+check test_noagent_alt_enter [ "$(opened)" = "$(printf '%s\n' --noagent "$HOME/new/shell")" ]
+
 # tmux.conf.agent on top of the user's tmux.conf
 mkdir -p "$HOME/.config/tmux"
 cp "$ROOT/dot_config/tmux/tmux.conf" "$HOME/.config/tmux/tmux.conf"

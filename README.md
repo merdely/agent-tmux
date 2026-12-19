@@ -109,6 +109,21 @@ agent-tmux pick                         the picker (run in a tmux popup)
 agent-tmux open [--tmux|--no-tmux] [--claude|--opencode|--pi] DIR
                                         switch to DIR's window, or open one
 agent-tmux list                         the picker's lines
+agent-tmux --noagent pick|open DIR|list the same with plain shell windows
+```
+
+## Shell windows (--noagent)
+
+`agent-tmux --noagent pick` is the same picker for non-agent work: no
+mode or agent in the header, and Enter (or Alt+Enter for a typed path)
+opens a window named after the project running your shell in it, or
+switches to that project's shell window when one is open. Shell windows
+are tracked apart from agent windows (`@shell_project` instead of
+`@agent_project`), so a project can have one of each. It works in any
+tmux, e.g. in your everyday `~/.config/tmux/tmux.conf`:
+
+```tmux
+bind T display-popup -EE -w 80% -h 70% "agent-tmux --noagent pick"
 ```
 
 ## Check on your machine

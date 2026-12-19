@@ -6,14 +6,19 @@
 #   agent-tmux open [--tmux|--no-tmux] [--claude|--opencode|--pi] DIR
 #                                           switch to DIR's window, or open one
 #   agent-tmux list                         the picker's lines
+#   agent-tmux --noagent pick|open DIR|list the same with plain shell windows
 #
 # Config: ${XDG_CONFIG_HOME:-~/.config}/agent-tmux/config (bash)
 set -u
 progname=agent-tmux
 config_file=${XDG_CONFIG_HOME:-$HOME/.config}/$progname/config
+# --noagent: windows run your shell, not agent, and are tracked by
+# @shell_project, so agent and shell windows for a project are separate
+noagent=false
+mark=@agent_project
 
 usage() {
-  sed -n '2,9s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,10s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 
@@ -79,10 +84,10 @@ find_projects() {
   done | LC_ALL=C sort
 }
 
-# @agent_project of every window on this tmux server
+# $mark (@agent_project or @shell_project) of every window on this server
 open_projects() {
   [[ -n "${TMUX:-}" ]] || return 0
-  tmux list-windows -a -F '#{@agent_project}' 2>/dev/null | grep -v '^$' | LC_ALL=C sort -u
+  tmux list-windows -a -F "#{$mark}" 2>/dev/null | grep -v '^$' | LC_ALL=C sort -u
 }
 
 # Lines for the picker: MARKER<tab>DISPLAY<tab>REALPATH, open ones first
@@ -110,7 +115,8 @@ agents=(claude opencode pi)
 # open [--tmux|--no-tmux] [--claude|--opencode|--pi] DIR: switch to the
 # window whose @agent_project is DIR (any session on this server), or open
 # a window running agent in DIR. The agent flag goes after agent_args, so
-# it wins over an agent chosen there.
+# it wins over an agent chosen there. With --noagent the window runs your
+# shell and is found by @shell_project.
 cmd_open() {
   local mode=() which=() dir p line sess win id
   while (( $# > 1 )); do
@@ -122,6 +128,7 @@ cmd_open() {
     shift
   done
   (( $# == 1 )) || usage
+  $noagent && (( ${#mode[@]} + ${#which[@]} )) && usage
   dir=$1
   if [[ -z "${TMUX:-}" ]]; then
     echo "$progname: not inside tmux" >&2; return 1
@@ -137,7 +144,12 @@ cmd_open() {
     tmux switch-client -t "$sess" 2>/dev/null
     tmux select-window -t "$win"
     return
-  done < <(tmux list-windows -a -F '#{session_id}:#{window_id} #{@agent_project}')
+  done < <(tmux list-windows -a -F "#{session_id}:#{window_id} #{$mark}")
+  if $noagent; then
+    id=$(tmux new-window -P -F '#{window_id}' -n "${p##*/}" -c "$p") || return 1
+    tmux set -w -t "$id" @shell_project "$p"
+    return
+  fi
   id=$(tmux new-window -P -F '#{window_id}' -n "${p##*/}" -c "$p" -- \
          "${AGENT_TMUX_AGENT:-agent}" "${mode[@]}" "${agent_args[@]}" "${which[@]}" "$p") || return 1
   tmux set -w -t "$id" remain-on-exit failed
@@ -177,6 +189,7 @@ typed_path() {
 # this picker session (fzf restarts with the same query). Alt+Enter opens
 # the typed path (created when missing); Enter with no match opens it only
 # when it is an existing directory. An open project is just switched to.
+# With --noagent there is no mode or agent: it opens shell windows.
 cmd_pick() {
   local lines out rc query key sel p mode which i typed
   if ! command -v fzf > /dev/null; then
@@ -192,14 +205,23 @@ cmd_pick() {
     read -r -p 'Press Enter ' _ || true
     return 0
   fi
-  read -r mode which < <(agent_defaults)
+  local expect header
+  if $noagent; then
+    expect=alt-enter
+    header='enter open · alt-enter open typed path · esc cancel'
+  else
+    read -r mode which < <(agent_defaults)
+  fi
   query=
   while :; do
+    if ! $noagent; then
+      expect=ctrl-t,ctrl-o,alt-enter
+      header="mode: $mode · agent: $which"$'\n''enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · esc cancel'
+    fi
     out=$(fzf --delimiter=$'\t' --with-nth=1,2 --no-sort --reverse \
             --bind=ctrl-j:down,ctrl-k:up \
-            --print-query --query="$query" --expect=ctrl-t,ctrl-o,alt-enter \
-            --header "mode: $mode · agent: $which"$'\n''enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · esc cancel' \
-            <<< "$lines")
+            --print-query --query="$query" --expect="$expect" \
+            --header "$header" <<< "$lines")
     rc=$?
     (( rc == 130 )) && return 0
     query=${out%%$'\n'*}; out=${out#*$'\n'}
@@ -229,15 +251,23 @@ cmd_pick() {
     else
       return 0
     fi
+    local -a how=(--noagent)
+    $noagent || how=("--$mode" "--$which")
     if [[ -n "${AGENT_TMUX_OPEN_CMD:-}" ]]; then
-      "$AGENT_TMUX_OPEN_CMD" "--$mode" "--$which" "$p"
+      "$AGENT_TMUX_OPEN_CMD" "${how[@]}" "$p"
+    elif $noagent; then
+      cmd_open "$p"
     else
-      cmd_open "--$mode" "--$which" "$p"
+      cmd_open "${how[@]}" "$p"
     fi
     return
   done
 }
 
+if [[ "${1-}" == --noagent ]]; then
+  noagent=true mark=@shell_project
+  shift
+fi
 case "${1-}" in
   pick) cmd_pick ;;
   list) cmd_list ;;
