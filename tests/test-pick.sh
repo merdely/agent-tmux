@@ -47,6 +47,8 @@ fzf_says "$(printf '\n\n%s' "$line")"
 check test_fzf_gets_list grep -qxF "$line" "$TMPROOT/fzf/in.1"
 check test_header_defaults grep -qF 'mode: tmux · agent: claude' <<< "$(header 1)"
 check test_header_keys grep -qF 'enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · esc cancel' <<< "$(header 1)"
+# fzf ranks matches (with no query it keeps list order: open projects first)
+check test_fzf_ranks_matches bash -c '! grep -qx -- --no-sort "$1"' _ "$TMPROOT/fzf/args.1"
 check test_binds_ctrl_j_k grep -qx -- '--bind=ctrl-j:down,ctrl-k:up' "$TMPROOT/fzf/args.1"
 check test_enter_passes_mode_and_agent [ "$(opened)" = "$(printf '%s\n' --tmux --claude "$a")" ]
 
