@@ -45,8 +45,8 @@ rm -f "$asb/config"
 fzf_says "$(printf '\n\n%s' "$line")"
 "$AGENT_TMUX" pick
 check test_fzf_gets_list grep -qxF "$line" "$TMPROOT/fzf/in.1"
-check test_header_defaults grep -qF 'mode: tmux · agent: claude · git init: on' <<< "$(header 1)"
-check test_header_keys grep -qF 'enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · alt-g git init · esc cancel' <<< "$(header 1)"
+check test_header_defaults grep -qF 'mode: tmux · agent: claude · git init: on · reset: off' <<< "$(header 1)"
+check test_header_keys grep -qF 'enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · alt-g git init · alt-r reset · esc cancel' <<< "$(header 1)"
 # fzf ranks matches (with no query it keeps list order: open projects first)
 check test_fzf_ranks_matches bash -c '! grep -qx -- --no-sort "$1"' _ "$TMPROOT/fzf/args.1"
 # equal scores: list order wins, so recent projects come first
@@ -83,6 +83,19 @@ echo 'default_agent=bash' > "$asb/config"
 fzf_says "$(printf '\n\n%s' "$line")"
 "$AGENT_TMUX" pick
 check test_agent_outside_cycle grep -qF 'agent: claude' <<< "$(header 1)"
+
+# Alt+R: reset (agent --reset) for this picker only; always starts off
+rm -f "$asb/config"
+fzf_says "$(printf 'qq\nalt-r\n')" "$(printf 'qq\nalt-r\n')" "$(printf 'qq\nalt-r\n')" "$(printf 'qq\n\n%s' "$line")"
+"$AGENT_TMUX" pick
+check test_alt_r_expected grep -qx -- '--expect=ctrl-t,ctrl-o,alt-g,alt-r,alt-enter' "$TMPROOT/fzf/args.1"
+check test_alt_r_header_on grep -qF 'reset: on' <<< "$(header 2)"
+check test_alt_r_header_off grep -qF 'reset: off' <<< "$(header 3)"
+check test_alt_r_keeps_query [ "$(query_arg 2)" = '--query=qq' ]
+check test_alt_r_opens_with_reset [ "$(opened)" = "$(printf '%s\n' --tmux --claude --reset "$a")" ]
+fzf_says "$(printf '\n\n%s' "$line")"
+"$AGENT_TMUX" pick
+check test_reset_off_by_default [ "$(opened)" = "$(printf '%s\n' --tmux --claude "$a")" ]
 
 # Alt+Enter: open the typed path, whatever is highlighted
 rm -f "$asb/config"
@@ -167,6 +180,7 @@ fzf_says "$(printf '\n\n%s' "$line")"
 "$AGENT_TMUX" --noagent pick
 check test_noagent_header [ "$(header 1)" = "$(printf '%s\n' 'git init: on' 'enter open · alt-enter open typed path · alt-g git init · esc cancel')" ]
 check test_noagent_expect grep -qx -- '--expect=alt-g,alt-enter' "$TMPROOT/fzf/args.1"
+check test_noagent_no_reset bash -c '! grep -q reset "$1"' _ "$TMPROOT/fzf/args.1"
 check test_noagent_opens_shell [ "$(opened)" = "$(printf '%s\n' --noagent "$a")" ]
 fzf_says "$(printf 'qq\nctrl-t\n')"
 "$AGENT_TMUX" --noagent pick

@@ -102,11 +102,17 @@ A directory Alt+Enter creates is also `git init`'ed while the header says
 `git_init` in the config (default `true`); **Alt+G** toggles it for that
 picker only. An existing directory is never touched.
 
+**Alt+R** turns on `reset: on` for that picker only: the project opens
+with `agent --reset`, which discards the sandbox's saved changes to the
+workspace (export what you want first). It always starts off, and has no
+effect on a project that is already open: that window is just switched to
+(its sandbox is running). Shell windows (`--noagent`) have no reset.
+
 ## Keys
 
 | Where | Key | Does |
 |---|---|---|
-| outer tmux | `prefix t` | project picker (Ctrl+J/K or Ctrl+N/P move, Enter open, Alt+Enter open typed path, Ctrl+T toggle mode, Ctrl+O cycle agent, Alt+G toggle git init, Esc cancel) |
+| outer tmux | `prefix t` | project picker (Ctrl+J/K or Ctrl+N/P move, Enter open, Alt+Enter open typed path, Ctrl+T toggle mode, Ctrl+O cycle agent, Alt+G toggle git init, Alt+R toggle reset, Esc cancel) |
 | outer, tmux-mode window | `prefix [` | the sandbox tmux's copy mode (it has the scrollback) |
 | outer, tmux-mode window | `prefix a` | toggle the popup shell in the sandbox |
 | tmux mode, directly | `C-F10` / `C-F11` | copy mode / popup shell |
@@ -121,7 +127,7 @@ In other windows, `prefix [` is plain copy mode and `prefix a` does nothing.
 
 ```
 agent-tmux pick                         the picker (run in a tmux popup)
-agent-tmux open [--tmux|--no-tmux] [--claude|--opencode|--pi] DIR
+agent-tmux open [--tmux|--no-tmux] [--claude|--opencode|--pi] [--reset] DIR
                                         switch to DIR's window, or open one
 agent-tmux list                         the picker's lines
 agent-tmux --noagent pick|open DIR|list the same with plain shell windows
