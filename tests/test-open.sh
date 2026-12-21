@@ -79,6 +79,18 @@ n3=$(windows)
 "$AGENT_TMUX" open "$HOME/src/other"
 check test_agent_ignores_shell_window [ "$(windows)" = $((n3 + 1)) ]
 
+# Every open (new window or switch) moves the project to the top of the
+# recent list, deduped, capped at 100, dropping directories that are gone
+recent=$HOME/.local/state/agent-tmux/recent
+check test_recent_written [ "$(head -1 "$recent" 2>/dev/null)" = "$other" ]
+check test_recent_deduped [ "$(grep -cxF "$other" "$recent")" = 1 ]
+check test_recent_has_earlier [ "$(sed -n 2p "$recent")" = "$proj" ]
+{ for i in $(seq 1 150); do mkdir -p "$HOME/r/$i"; echo "$HOME/r/$i"; done; echo "$HOME/gone"; } > "$recent"
+"$AGENT_TMUX" open "$HOME/src/b c"
+check test_recent_top_after_switch [ "$(head -1 "$recent")" = "$proj" ]
+check test_recent_capped [ "$(wc -l < "$recent")" = 100 ]
+check test_recent_drops_missing bash -c '! grep -qx -- "$1" "$2"' _ "$HOME/gone" "$recent"
+
 err=$("$AGENT_TMUX" open "$HOME/nope" 2>&1); rc=$?
 check test_open_missing_dir_rc [ "$rc" = 1 ]
 check test_open_missing_dir_msg grep -q 'not a directory' <<< "$err"

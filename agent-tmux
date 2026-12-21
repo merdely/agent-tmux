@@ -9,16 +9,19 @@
 #   agent-tmux --noagent pick|open DIR|list the same with plain shell windows
 #
 # Config: ${XDG_CONFIG_HOME:-~/.config}/agent-tmux/config (bash)
+# Recently opened: ${XDG_STATE_HOME:-~/.local/state}/agent-tmux/recent
 set -u
 progname=agent-tmux
 config_file=${XDG_CONFIG_HOME:-$HOME/.config}/$progname/config
+recent_file=${XDG_STATE_HOME:-$HOME/.local/state}/$progname/recent
+recent_max=100
 # --noagent: windows run your shell, not agent, and are tracked by
 # @shell_project, so agent and shell windows for a project are separate
 noagent=false
 mark=@agent_project
 
 usage() {
-  sed -n '2,10s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,12s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 
@@ -90,24 +93,50 @@ open_projects() {
   tmux list-windows -a -F "#{$mark}" 2>/dev/null | grep -v '^$' | LC_ALL=C sort -u
 }
 
-# Lines for the picker: MARKER<tab>DISPLAY<tab>REALPATH, open ones first
+# remember_recent DIR: move DIR to the top of the recent list, keeping
+# recent_max existing directories (best effort: never fails the open)
+remember_recent() {
+  local p=$1 q tmp
+  mkdir -p -- "${recent_file%/*}" 2>/dev/null || return 0
+  tmp=$(mktemp "$recent_file.XXXXXX" 2>/dev/null) || return 0
+  if ! {
+    printf '%s\n' "$p"
+    if [[ -r "$recent_file" ]]; then
+      while IFS= read -r q; do
+        [[ -n "$q" && "$q" != "$p" && -d "$q" ]] && printf '%s\n' "$q"
+      done < "$recent_file"
+    fi
+  } | head -n "$recent_max" > "$tmp" || ! mv -f -- "$tmp" "$recent_file"; then
+    rm -f -- "$tmp"
+  fi
+}
+
+# Lines for the picker: MARKER<tab>DISPLAY<tab>REALPATH. Open ones first,
+# then recently used (both newest first), then the rest by name.
 cmd_list() {
-  local p disp home_real
-  local -A open=()
+  local p disp home_real group rank n=0
+  local -A open=() recent=()
   load_config
   home_real=$(realpath -- "$HOME" 2>/dev/null || printf '%s' "$HOME")
   while IFS= read -r p; do open[$p]=1; done < <(open_projects)
+  if [[ -r "$recent_file" ]]; then
+    while IFS= read -r p; do
+      [[ -n "$p" && -z "${recent[$p]-}" ]] && recent[$p]=$((n += 1))
+    done < "$recent_file"
+  fi
   while IFS= read -r p; do
     disp=$p
     if [[ "$p" == "$home_real" || "$p" == "$home_real"/* ]]; then
       disp="~${p#"$home_real"}"
     fi
-    if [[ -n "${open[$p]-}" ]]; then
-      printf '0\t●\t%s\t%s\n' "$disp" "$p"
-    else
-      printf '1\t \t%s\t%s\n' "$disp" "$p"
+    rank=${recent[$p]-999999}
+    if [[ -n "${open[$p]-}" ]]; then group=0
+    elif [[ -n "${recent[$p]-}" ]]; then group=1
+    else group=2
     fi
-  done < <(find_projects) | LC_ALL=C sort -t $'\t' -k1,1 -k3,3 | cut -f2-
+    printf '%s\t%s\t%s\t%s\t%s\n' "$group" "$rank" \
+      "$([[ $group == 0 ]] && echo ● || echo ' ')" "$disp" "$p"
+  done < <(find_projects) | LC_ALL=C sort -t $'\t' -k1,1n -k2,2n -k4,4 | cut -f3-
 }
 
 agents=(claude opencode pi)
@@ -138,6 +167,7 @@ cmd_open() {
   fi
   p=$(realpath -- "$dir") || return 1
   load_config
+  remember_recent "$p"
   while IFS= read -r line; do
     [[ "${line#* }" == "$p" ]] || continue
     sess=${line%% *}; win=${sess#*:}; sess=${sess%:*}
@@ -218,7 +248,7 @@ cmd_pick() {
       expect=ctrl-t,ctrl-o,alt-enter
       header="mode: $mode · agent: $which"$'\n''enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · esc cancel'
     fi
-    out=$(fzf --delimiter=$'\t' --with-nth=1,2 --reverse \
+    out=$(fzf --delimiter=$'\t' --with-nth=1,2 --reverse --tiebreak=index \
             --bind=ctrl-j:down,ctrl-k:up \
             --print-query --query="$query" --expect="$expect" \
             --header "$header" <<< "$lines")

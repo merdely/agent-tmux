@@ -47,4 +47,25 @@ out=$(TMUX="$sock,1,0" "$AGENT_TMUX" --noagent list)
 check test_noagent_marks_shell_windows [ "$(head -1 <<< "$out")" = "$(printf '●\t~/src/a\t%s' "$s/a")" ]
 check test_noagent_one_marked [ "$(grep -c '^●' <<< "$out")" = 1 ]
 
+# Recently used (state file, newest first) come after open ones; a listed
+# path that isn't a project here (or no longer exists) isn't added
+st=$HOME/.local/state/agent-tmux
+mkdir -p "$st"
+printf '%s\n' "$s/grp/d" "$HOME/elsewhere" "$s/b c" > "$st/recent"
+out=$(TMUX="$sock,1,0" "$AGENT_TMUX" list)
+# shellcheck disable=SC2088
+check test_recent_after_open [ "$(cut -f2 <<< "$out" | tr '\n' '|')" = '~/src/w|~/src/grp/d|~/src/b c|~/src/a|' ]
+check test_recent_unmarked [ "$(grep -c '^●' <<< "$out")" = 1 ]
+# open ones are ordered by recency too
+printf '%s\n' "$s/a" > "$st/recent"
+out=$(TMUX="$sock,1,0" "$AGENT_TMUX" --noagent list)
+# shellcheck disable=SC2088
+check test_open_by_recency [ "$(cut -f2 <<< "$out" | head -1)" = '~/src/a' ]
+XDG_STATE_HOME=$TMPROOT/xs; mkdir -p "$XDG_STATE_HOME/agent-tmux"
+printf '%s\n' "$s/b c" > "$XDG_STATE_HOME/agent-tmux/recent"
+out=$(XDG_STATE_HOME=$XDG_STATE_HOME "$AGENT_TMUX" list)
+# shellcheck disable=SC2088
+check test_recent_xdg_state_home [ "$(cut -f2 <<< "$out" | head -1)" = '~/src/b c' ]
+rm -rf "$st"
+
 finish

@@ -72,6 +72,15 @@ A repo is a directory with `.git` (a directory, or a file for worktrees
 and submodules). Repos inside a repo aren't listed, and overlapping or
 symlinked entries list each repo once.
 
+The list starts with open projects (●), then recently used ones, both
+newest first, then the rest by name. Once you type, fzf ranks the matches
+best first; equally good matches keep that order. "Recently used" is
+`~/.local/state/agent-tmux/recent` (`$XDG_STATE_HOME` is honoured) on the
+machine running tmux: every open, or switch to an open window, from the
+picker or `agent-tmux open`, with or without `--noagent`, moves the project
+to the top. It keeps the last 100 directories that still exist; delete
+it to start over.
+
 The picker's header shows what Enter will open with, e.g.
 `mode: no-tmux · agent: claude`. Every `prefix t` starts from agent's own
 config (`use_tmux` and `default_agent` in `~/.config/agent-sandbox/config`).
