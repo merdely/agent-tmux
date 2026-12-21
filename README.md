@@ -66,6 +66,7 @@ written with commented defaults on first run:
 project_dirs=("$HOME/src")  # searched for git repos
 project_max_depth=4         # levels below each entry a repo may be
 agent_args=()               # options for agent, e.g. (--claude)
+git_init=true               # git init directories the picker creates
 ```
 
 A repo is a directory with `.git` (a directory, or a file for worktrees
@@ -96,11 +97,16 @@ your home. It doesn't have to be a git repo, and a missing directory is
 created. Plain Enter opens a typed path only when nothing in the list
 matches and the directory already exists (a typo never creates one).
 
+A directory Alt+Enter creates is also `git init`'ed while the header says
+`git init: on`, so it is listed as a project from then on. That starts from
+`git_init` in the config (default `true`); **Alt+G** toggles it for that
+picker only. An existing directory is never touched.
+
 ## Keys
 
 | Where | Key | Does |
 |---|---|---|
-| outer tmux | `prefix t` | project picker (Ctrl+J/K or Ctrl+N/P move, Enter open, Alt+Enter open typed path, Ctrl+T toggle mode, Ctrl+O cycle agent, Esc cancel) |
+| outer tmux | `prefix t` | project picker (Ctrl+J/K or Ctrl+N/P move, Enter open, Alt+Enter open typed path, Ctrl+T toggle mode, Ctrl+O cycle agent, Alt+G toggle git init, Esc cancel) |
 | outer, tmux-mode window | `prefix [` | the sandbox tmux's copy mode (it has the scrollback) |
 | outer, tmux-mode window | `prefix a` | toggle the popup shell in the sandbox |
 | tmux mode, directly | `C-F10` / `C-F11` | copy mode / popup shell |
@@ -124,7 +130,7 @@ agent-tmux --noagent pick|open DIR|list the same with plain shell windows
 ## Shell windows (--noagent)
 
 `agent-tmux --noagent pick` is the same picker for non-agent work: no
-mode or agent in the header, and Enter (or Alt+Enter for a typed path)
+mode or agent in the header (git init and Alt+G work the same), and Enter (or Alt+Enter for a typed path)
 opens a window named after the project running your shell in it, or
 switches to that project's shell window when one is open. Shell windows
 are tracked apart from agent windows (`@shell_project` instead of

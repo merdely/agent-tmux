@@ -45,8 +45,8 @@ rm -f "$asb/config"
 fzf_says "$(printf '\n\n%s' "$line")"
 "$AGENT_TMUX" pick
 check test_fzf_gets_list grep -qxF "$line" "$TMPROOT/fzf/in.1"
-check test_header_defaults grep -qF 'mode: tmux · agent: claude' <<< "$(header 1)"
-check test_header_keys grep -qF 'enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · esc cancel' <<< "$(header 1)"
+check test_header_defaults grep -qF 'mode: tmux · agent: claude · git init: on' <<< "$(header 1)"
+check test_header_keys grep -qF 'enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · alt-g git init · esc cancel' <<< "$(header 1)"
 # fzf ranks matches (with no query it keeps list order: open projects first)
 check test_fzf_ranks_matches bash -c '! grep -qx -- --no-sort "$1"' _ "$TMPROOT/fzf/args.1"
 # equal scores: list order wins, so recent projects come first
@@ -99,6 +99,24 @@ fzf_says "$(printf ' new/dir \nalt-enter\n')"
 "$AGENT_TMUX" pick
 check test_alt_enter_creates_missing [ -d "$HOME/new/dir" ]
 check test_alt_enter_relative_to_home [ "$(opened)" = "$(printf '%s\n' --tmux --claude "$HOME/new/dir")" ]
+check test_alt_enter_git_init_default [ -d "$HOME/new/dir/.git" ]
+# an existing directory is never git init'ed
+check test_alt_enter_existing_no_git_init [ ! -e "$HOME/elsewhere/proj/.git" ]
+
+# git_init=false in agent-tmux's config: off by default; Alt+G toggles it
+cfg=$XDG_CONFIG_HOME/agent-tmux/config
+cp "$cfg" "$cfg.bak"; echo 'git_init=false' >> "$cfg"
+fzf_says "$(printf 'new/plain\nalt-enter\n')"
+"$AGENT_TMUX" pick
+check test_git_init_off_header grep -qF 'git init: off' <<< "$(header 1)"
+check test_git_init_off_creates [ -d "$HOME/new/plain" ]
+check test_git_init_off_no_repo [ ! -e "$HOME/new/plain/.git" ]
+fzf_says "$(printf 'new/toggled\nalt-g\n')" "$(printf 'new/toggled\nalt-enter\n')"
+"$AGENT_TMUX" pick
+check test_alt_g_reopens_with_query [ "$(query_arg 2)" = '--query=new/toggled' ]
+check test_alt_g_header_on grep -qF 'git init: on' <<< "$(header 2)"
+check test_alt_g_inits [ -d "$HOME/new/toggled/.git" ]
+mv "$cfg.bak" "$cfg"
 
 fzf_says "$(printf '\nalt-enter\n%s' "$line")" "$(printf '\n\n%s' "$line")"
 "$AGENT_TMUX" pick
@@ -147,8 +165,8 @@ check test_missing_fzf_rc [ "$rc" = 1 ]
 printf 'use_tmux=false\ndefault_agent=pi\n' > "$asb/config"
 fzf_says "$(printf '\n\n%s' "$line")"
 "$AGENT_TMUX" --noagent pick
-check test_noagent_header [ "$(grep -A1 -x -- '--header' "$TMPROOT/fzf/args.1" | tail -1)" = 'enter open · alt-enter open typed path · esc cancel' ]
-check test_noagent_expect grep -qx -- '--expect=alt-enter' "$TMPROOT/fzf/args.1"
+check test_noagent_header [ "$(header 1)" = "$(printf '%s\n' 'git init: on' 'enter open · alt-enter open typed path · alt-g git init · esc cancel')" ]
+check test_noagent_expect grep -qx -- '--expect=alt-g,alt-enter' "$TMPROOT/fzf/args.1"
 check test_noagent_opens_shell [ "$(opened)" = "$(printf '%s\n' --noagent "$a")" ]
 fzf_says "$(printf 'qq\nctrl-t\n')"
 "$AGENT_TMUX" --noagent pick
@@ -156,6 +174,11 @@ check test_noagent_ignores_ctrl_t [ "$(calls)" = 1 ]
 fzf_says "$(printf 'new/shell\nalt-enter\n')"
 "$AGENT_TMUX" --noagent pick
 check test_noagent_alt_enter [ "$(opened)" = "$(printf '%s\n' --noagent "$HOME/new/shell")" ]
+check test_noagent_git_init [ -d "$HOME/new/shell/.git" ]
+fzf_says "$(printf 'new/shell2\nalt-g\n')" "$(printf 'new/shell2\nalt-enter\n')"
+"$AGENT_TMUX" --noagent pick
+check test_noagent_alt_g_off grep -qF 'git init: off' <<< "$(header 2)"
+check test_noagent_alt_g_no_repo [ ! -e "$HOME/new/shell2/.git" ]
 
 # tmux.conf.agent on top of the user's tmux.conf
 mkdir -p "$HOME/.config/tmux"

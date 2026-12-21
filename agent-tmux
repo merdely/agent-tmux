@@ -40,6 +40,10 @@ write_default_config() {
 
 # Options for agent, before the workspace, e.g. (--claude) or (--pi --web)
 # agent_args=()
+
+# git init a directory the picker creates (Alt+Enter on a missing path).
+# This is the default; Alt+G in the picker toggles it.
+# git_init=true
 EOF
   echo "$progname: created $config_file" >&2
 }
@@ -49,12 +53,17 @@ load_config() {
   project_max_depth=4
   # shellcheck disable=SC2034  # used by cmd_open
   agent_args=()
+  git_init=true
   write_default_config
   # shellcheck disable=SC1090
   [[ -r "$config_file" ]] && source "$config_file"
   if [[ ! "$project_max_depth" =~ ^[0-9]+$ ]]; then
     echo "$progname: project_max_depth must be a number - using 4" >&2
     project_max_depth=4
+  fi
+  if [[ "$git_init" != true && "$git_init" != false ]]; then
+    echo "$progname: git_init must be true or false - using true" >&2
+    git_init=true
   fi
 }
 
@@ -220,6 +229,8 @@ typed_path() {
 # the typed path (created when missing); Enter with no match opens it only
 # when it is an existing directory. An open project is just switched to.
 # With --noagent there is no mode or agent: it opens shell windows.
+# A directory Alt+Enter creates is git init'ed when git init is on
+# (git_init in the config; Alt+G toggles it for this picker session).
 cmd_pick() {
   local lines out rc query key sel p mode which i typed
   if ! command -v fzf > /dev/null; then
@@ -235,18 +246,17 @@ cmd_pick() {
     read -r -p 'Press Enter ' _ || true
     return 0
   fi
-  local expect header
-  if $noagent; then
-    expect=alt-enter
-    header='enter open · alt-enter open typed path · esc cancel'
-  else
-    read -r mode which < <(agent_defaults)
-  fi
+  local expect header gi
+  $noagent || read -r mode which < <(agent_defaults)
   query=
   while :; do
-    if ! $noagent; then
-      expect=ctrl-t,ctrl-o,alt-enter
-      header="mode: $mode · agent: $which"$'\n''enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · esc cancel'
+    $git_init && gi=on || gi=off
+    if $noagent; then
+      expect=alt-g,alt-enter
+      header="git init: $gi"$'\n''enter open · alt-enter open typed path · alt-g git init · esc cancel'
+    else
+      expect=ctrl-t,ctrl-o,alt-g,alt-enter
+      header="mode: $mode · agent: $which · git init: $gi"$'\n''enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · alt-g git init · esc cancel'
     fi
     out=$(fzf --delimiter=$'\t' --with-nth=1,2 --reverse --tiebreak=index \
             --bind=ctrl-j:down,ctrl-k:up \
@@ -262,6 +272,7 @@ cmd_pick() {
     fi
     sel=${sel%%$'\n'*}
     case $key in
+      alt-g) $git_init && git_init=false || git_init=true; continue ;;
       ctrl-t) [[ "$mode" == tmux ]] && mode=no-tmux || mode=tmux; continue ;;
       ctrl-o)
         for i in "${!agents[@]}"; do [[ "${agents[i]}" == "$which" ]] && break; done
@@ -270,9 +281,15 @@ cmd_pick() {
     esac
     typed=$(typed_path "$query")
     if [[ "$key" == alt-enter ]]; then
-      # the typed path, created when missing
+      # the typed path, created (and maybe git init'ed) when missing
       [[ -n "$typed" ]] || continue
-      mkdir -p -- "$typed" || { read -r -p 'Press Enter ' _; return 1; }
+      if [[ ! -e "$typed" ]]; then
+        mkdir -p -- "$typed" || { read -r -p 'Press Enter ' _; return 1; }
+        if $git_init && ! git -C "$typed" init -q; then
+          echo "$progname: git init failed in $typed (opening it anyway)" >&2
+          read -r -p 'Press Enter ' _ || true
+        fi
+      fi
       p=$typed
     elif [[ -n "$sel" ]]; then
       p=$(cut -f3 <<< "$sel")
