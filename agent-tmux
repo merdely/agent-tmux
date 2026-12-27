@@ -161,7 +161,7 @@ cmd_open() {
     case $1 in
       --tmux|--no-tmux)        mode=("$1") ;;
       --claude|--opencode|--pi) which=("$1") ;;
-      --reset)                 reset=(--reset) ;;
+      --reset)                 reset=(--reset --yes) ;;
       *) usage ;;
     esac
     shift
