@@ -91,11 +91,12 @@ check test_recent_top_after_switch [ "$(head -1 "$recent")" = "$proj" ]
 check test_recent_capped [ "$(wc -l < "$recent")" = 100 ]
 check test_recent_drops_missing bash -c '! grep -qx -- "$1" "$2"' _ "$HOME/gone" "$recent"
 
-# --reset goes to agent, after the chosen agent; not with --noagent
+# --reset (with --yes: the picker toggle is the confirmation) goes to agent,
+# after the chosen agent; not with --noagent
 mkdir -p "$HOME/src/fresh"; rm -f "$TMPROOT/args"
 "$AGENT_TMUX" open --tmux --claude --reset "$HOME/src/fresh"
 wait_for 3 args_written
-check test_open_reset_args [ "$(cat "$TMPROOT/args" 2>/dev/null)" = "$(printf '%s\n' --tmux --claude --web --claude --reset "$(realpath "$HOME/src/fresh")")" ]
+check test_open_reset_args [ "$(cat "$TMPROOT/args" 2>/dev/null)" = "$(printf '%s\n' --tmux --claude --web --claude --reset --yes "$(realpath "$HOME/src/fresh")")" ]
 "$AGENT_TMUX" --noagent open --reset "$HOME/src/fresh" 2>/dev/null; rc=$?
 check test_noagent_rejects_reset [ "$rc" = 2 ]
 
