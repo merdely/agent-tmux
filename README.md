@@ -86,7 +86,10 @@ The picker's header shows what Enter will open with, e.g.
 `mode: no-tmux · agent: claude`. Every `prefix t` starts from agent's own
 config (`use_tmux` and `default_agent` in `~/.config/agent-sandbox/config`).
 **Ctrl+T** toggles the mode and **Ctrl+O** cycles the agent (claude →
-opencode → pi) for that picker only; what you typed stays. The chosen
+opencode → pi) for that picker only. With fzf 0.45 or newer, these keys
+(and Alt+G, Alt+R below) just update the header: what you typed and the
+highlighted project stay put. Older fzf restarts with what you typed, back
+at the top of the list. The chosen
 agent wins over one in `agent_args`. A project that is already open is
 just switched to (its sandbox is running already). Ctrl+J/Ctrl+K move
 down/up, like Ctrl+N/Ctrl+P, even if `FZF_DEFAULT_OPTS` rebinds them.
@@ -131,6 +134,7 @@ agent-tmux open [--tmux|--no-tmux] [--claude|--opencode|--pi] [--reset] DIR
                                         switch to DIR's window, or open one
 agent-tmux list                         the picker's lines
 agent-tmux --noagent pick|open DIR|list the same with plain shell windows
+agent-tmux --version
 ```
 
 ## Shell windows (--noagent)

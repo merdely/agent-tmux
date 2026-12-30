@@ -12,12 +12,26 @@ mkdir -p "$XDG_CONFIG_HOME/agent-tmux" "$HOME/src/a/.git" "$TMPROOT/bin"
 echo "project_dirs=(\"$HOME/src\")" > "$XDG_CONFIG_HOME/agent-tmux/config"
 a=$(realpath "$HOME/src/a")
 
-# fzf stub: call N records its arguments (args.N) and input (in.N),
-# prints out.N and exits with rc.N (default 0)
+# fzf stub: --version prints $FZF_STUB_VERSION (default 0.60.0). Call N
+# records its arguments (args.N) and input (in.N); then, for each key in
+# keys.N, runs that key's --bind=KEY:transform-header:CMD and appends the
+# new header to headers.N (as fzf would, without restarting); then prints
+# out.N and exits with rc.N (default 0)
 cat > "$TMPROOT/bin/fzf" <<S
 #!/usr/bin/env bash
+if [[ "\$1" == --version ]]; then echo "\${FZF_STUB_VERSION:-0.60.0} (stub)"; exit 0; fi
 d=$TMPROOT/fzf; n=\$(( \$(cat "\$d/count" 2>/dev/null || echo 0) + 1 )); echo "\$n" > "\$d/count"
 printf '%s\n' "\$@" > "\$d/args.\$n"; cat > "\$d/in.\$n"
+if [[ -r "\$d/keys.\$n" ]]; then
+  while read -r k; do
+    for a in "\$@"; do
+      if [[ "\$a" == "--bind=\$k:transform-header:"* ]]; then
+        sh -c "\${a#"--bind=\$k:transform-header:"}" >> "\$d/headers.\$n"
+        printf '\n---\n' >> "\$d/headers.\$n"
+      fi
+    done
+  done < "\$d/keys.\$n"
+fi
 cat "\$d/out.\$n" 2>/dev/null
 exit "\$(cat "\$d/rc.\$n" 2>/dev/null || echo 0)"
 S
@@ -27,6 +41,7 @@ printf '%s\n' "\$@" > "$TMPROOT/open.args"
 S
 chmod +x "$TMPROOT/bin/fzf" "$TMPROOT/open-stub"
 export PATH="$TMPROOT/bin:$PATH" AGENT_TMUX_OPEN_CMD=$TMPROOT/open-stub
+export TMPDIR=$TMPROOT/tmpdir; mkdir -p "$TMPDIR"   # the picker's state file
 line=$(printf ' \t~/src/a\t%s' "$a")
 opened() { cat "$TMPROOT/open.args" 2>/dev/null; }
 # fzf_says OUT...: the outputs of successive fzf calls (query, key, selection)
@@ -36,6 +51,10 @@ fzf_says() {
   for o in "$@"; do n=$((n + 1)); printf '%s\n' "$o" > "$TMPROOT/fzf/out.$n"; done
 }
 calls() { cat "$TMPROOT/fzf/count"; }
+# presses N KEY...: keys pressed during fzf call N (bound in place)
+presses() { local n=$1; shift; printf '%s\n' "$@" > "$TMPROOT/fzf/keys.$n"; }
+# hdr N I: the header after the I-th in-place key press of call N
+hdr() { awk -v i="$2" '/^---$/{c++; next} c==i-1' "$TMPROOT/fzf/headers.$1"; }
 header() { grep -A2 -x -- '--header' "$TMPROOT/fzf/args.$1" | tail -2; }  # two lines
 query_arg() { grep -x -- '--query=.*' "$TMPROOT/fzf/args.$1"; }
 asb=$HOME/.config/agent-sandbox; mkdir -p "$asb"
@@ -60,22 +79,32 @@ fzf_says "$(printf '\n\n%s' "$line")"
 check test_header_from_config grep -qF 'mode: no-tmux · agent: pi' <<< "$(header 1)"
 check test_enter_uses_config [ "$(opened)" = "$(printf '%s\n' --no-tmux --pi "$a")" ]
 
-# Ctrl+T toggles the mode for this picker session; the query is kept
-fzf_says "$(printf 'qq\nctrl-t\n')" "$(printf 'qq\nctrl-t\n')" "$(printf 'qq\nctrl-t\n')" "$(printf 'qq\n\n%s' "$line")"
+# Toggles change the header in place (fzf isn't restarted, so the cursor
+# and query stay); the choice is read back when a project is opened
+check test_inplace_expect grep -qx -- '--expect=alt-enter' "$TMPROOT/fzf/args.1"
+for k in ctrl-t ctrl-o alt-g alt-r; do
+  check "test_inplace_binds_$k" grep -q -- "^--bind=$k:transform-header:" "$TMPROOT/fzf/args.1"
+done
+
+# Ctrl+T toggles the mode for this picker session
+printf 'use_tmux=false\ndefault_agent=pi\n' > "$asb/config"
+fzf_says "$(printf 'qq\n\n%s' "$line")"; presses 1 ctrl-t ctrl-t ctrl-t
 "$AGENT_TMUX" pick
-check test_ctrl_t_reopens_picker [ "$(calls)" = 4 ]
-check test_ctrl_t_header_tmux grep -qF 'mode: tmux · agent: pi' <<< "$(header 2)"
-check test_ctrl_t_header_back grep -qF 'mode: no-tmux · agent: pi' <<< "$(header 3)"
-check test_ctrl_t_keeps_query [ "$(query_arg 2)" = '--query=qq' ]
+check test_ctrl_t_no_restart [ "$(calls)" = 1 ]
+check test_ctrl_t_header_tmux grep -qF 'mode: tmux · agent: pi' <<< "$(hdr 1 1)"
+check test_ctrl_t_header_back grep -qF 'mode: no-tmux · agent: pi' <<< "$(hdr 1 2)"
+check test_ctrl_t_header_keys grep -qF 'ctrl-t mode · ctrl-o agent' <<< "$(hdr 1 1)"
+check test_toggle_header_no_blank_line bash -c '! grep -qx "" "$1"' _ "$TMPROOT/fzf/headers.1"
+check test_state_file_removed [ -z "$(ls -A "$TMPDIR")" ]
 check test_ctrl_t_opens_toggled [ "$(opened)" = "$(printf '%s\n' --tmux --pi "$a")" ]
 
 # Ctrl+O cycles claude -> opencode -> pi -> claude
 rm -f "$asb/config"
-fzf_says "$(printf '\nctrl-o\n')" "$(printf '\nctrl-o\n')" "$(printf '\nctrl-o\n')" "$(printf '\n\n%s' "$line")"
+fzf_says "$(printf '\n\n%s' "$line")"; presses 1 ctrl-o ctrl-o ctrl-o
 "$AGENT_TMUX" pick
-check test_ctrl_o_opencode grep -qF 'agent: opencode' <<< "$(header 2)"
-check test_ctrl_o_pi grep -qF 'agent: pi' <<< "$(header 3)"
-check test_ctrl_o_wraps grep -qF 'agent: claude' <<< "$(header 4)"
+check test_ctrl_o_opencode grep -qF 'agent: opencode' <<< "$(hdr 1 1)"
+check test_ctrl_o_pi grep -qF 'agent: pi' <<< "$(hdr 1 2)"
+check test_ctrl_o_wraps grep -qF 'agent: claude' <<< "$(hdr 1 3)"
 check test_ctrl_o_opens_chosen [ "$(opened)" = "$(printf '%s\n' --tmux --claude "$a")" ]
 
 # A default_agent outside the cycle (bash) starts the picker at claude
@@ -86,16 +115,34 @@ check test_agent_outside_cycle grep -qF 'agent: claude' <<< "$(header 1)"
 
 # Alt+R: reset (agent --reset) for this picker only; always starts off
 rm -f "$asb/config"
-fzf_says "$(printf 'qq\nalt-r\n')" "$(printf 'qq\nalt-r\n')" "$(printf 'qq\nalt-r\n')" "$(printf 'qq\n\n%s' "$line")"
+fzf_says "$(printf '\n\n%s' "$line")"; presses 1 alt-r
 "$AGENT_TMUX" pick
-check test_alt_r_expected grep -qx -- '--expect=ctrl-t,ctrl-o,alt-g,alt-r,alt-enter' "$TMPROOT/fzf/args.1"
-check test_alt_r_header_on grep -qF 'reset: on' <<< "$(header 2)"
-check test_alt_r_header_off grep -qF 'reset: off' <<< "$(header 3)"
-check test_alt_r_keeps_query [ "$(query_arg 2)" = '--query=qq' ]
+check test_alt_r_header_on grep -qF 'reset: on' <<< "$(hdr 1 1)"
 check test_alt_r_opens_with_reset [ "$(opened)" = "$(printf '%s\n' --tmux --claude --reset "$a")" ]
+fzf_says "$(printf '\n\n%s' "$line")"; presses 1 alt-r alt-r
+"$AGENT_TMUX" pick
+check test_alt_r_header_off grep -qF 'reset: off' <<< "$(hdr 1 2)"
+check test_alt_r_twice_no_reset [ "$(opened)" = "$(printf '%s\n' --tmux --claude "$a")" ]
 fzf_says "$(printf '\n\n%s' "$line")"
 "$AGENT_TMUX" pick
 check test_reset_off_by_default [ "$(opened)" = "$(printf '%s\n' --tmux --claude "$a")" ]
+
+# fzf older than 0.45 (no transform-header): toggles restart fzf with the
+# same query, as in 1.0
+export FZF_STUB_VERSION=0.44.1
+fzf_says "$(printf 'qq\nctrl-t\n')" "$(printf 'qq\nalt-r\n')" "$(printf 'qq\nctrl-o\n')" "$(printf 'qq\n\n%s' "$line")"
+"$AGENT_TMUX" pick
+check test_old_fzf_expect grep -qx -- '--expect=ctrl-t,ctrl-o,alt-g,alt-r,alt-enter' "$TMPROOT/fzf/args.1"
+check test_old_fzf_no_transform bash -c '! grep -q transform-header "$1"' _ "$TMPROOT/fzf/args.1"
+check test_old_fzf_restarts [ "$(calls)" = 4 ]
+check test_old_fzf_keeps_query [ "$(query_arg 2)" = '--query=qq' ]
+check test_old_fzf_header grep -qF 'mode: no-tmux · agent: claude · git init: on · reset: on' <<< "$(header 3)"
+check test_old_fzf_opens [ "$(opened)" = "$(printf '%s\n' --no-tmux --opencode --reset "$a")" ]
+fzf_says "$(printf 'new/oldfzf\nalt-g\n')" "$(printf 'new/oldfzf\nalt-enter\n')"
+"$AGENT_TMUX" pick
+check test_old_fzf_alt_g [ "$(calls)" = 2 ]
+check test_old_fzf_alt_g_off [ ! -e "$HOME/new/oldfzf/.git" ]
+unset FZF_STUB_VERSION
 
 # Alt+Enter: open the typed path, whatever is highlighted
 rm -f "$asb/config"
@@ -124,10 +171,10 @@ fzf_says "$(printf 'new/plain\nalt-enter\n')"
 check test_git_init_off_header grep -qF 'git init: off' <<< "$(header 1)"
 check test_git_init_off_creates [ -d "$HOME/new/plain" ]
 check test_git_init_off_no_repo [ ! -e "$HOME/new/plain/.git" ]
-fzf_says "$(printf 'new/toggled\nalt-g\n')" "$(printf 'new/toggled\nalt-enter\n')"
+fzf_says "$(printf 'new/toggled\nalt-enter\n')"; presses 1 alt-g
 "$AGENT_TMUX" pick
-check test_alt_g_reopens_with_query [ "$(query_arg 2)" = '--query=new/toggled' ]
-check test_alt_g_header_on grep -qF 'git init: on' <<< "$(header 2)"
+check test_alt_g_no_restart [ "$(calls)" = 1 ]
+check test_alt_g_header_on grep -qF 'git init: on' <<< "$(hdr 1 1)"
 check test_alt_g_inits [ -d "$HOME/new/toggled/.git" ]
 mv "$cfg.bak" "$cfg"
 
@@ -164,6 +211,13 @@ check test_empty_list_message grep -qF "no git repos under: $HOME/none" <<< "$ou
 check test_empty_list_names_config grep -qF "$XDG_CONFIG_HOME/agent-tmux/config" <<< "$out"
 check test_empty_list_rc [ "$rc" = 0 ]
 
+# --version
+out=$("$AGENT_TMUX" --version); rc=$?
+check test_version_rc [ "$rc" = 0 ]
+check test_version_output [ "$out" = 'agent-tmux 1.1.0' ]
+check test_version_with_noagent [ "$("$AGENT_TMUX" --noagent --version 2>&1)" = 'agent-tmux 1.1.0' ]
+check test_usage_mentions_version grep -q -- '--version' <<< "$("$AGENT_TMUX" 2>&1)"
+
 # No fzf: say so (the popup would otherwise just flash)
 echo "project_dirs=(\"$HOME/src\")" > "$XDG_CONFIG_HOME/agent-tmux/config"
 mkdir -p "$TMPROOT/nofzf"
@@ -179,19 +233,21 @@ printf 'use_tmux=false\ndefault_agent=pi\n' > "$asb/config"
 fzf_says "$(printf '\n\n%s' "$line")"
 "$AGENT_TMUX" --noagent pick
 check test_noagent_header [ "$(header 1)" = "$(printf '%s\n' 'git init: on' 'enter open · alt-enter open typed path · alt-g git init · esc cancel')" ]
-check test_noagent_expect grep -qx -- '--expect=alt-g,alt-enter' "$TMPROOT/fzf/args.1"
-check test_noagent_no_reset bash -c '! grep -q reset "$1"' _ "$TMPROOT/fzf/args.1"
+check test_noagent_expect grep -qx -- '--expect=alt-enter' "$TMPROOT/fzf/args.1"
+check test_noagent_binds_alt_g grep -q -- '^--bind=alt-g:transform-header:' "$TMPROOT/fzf/args.1"
+check test_noagent_no_reset bash -c '! grep -q "reset\|ctrl-t\|ctrl-o" "$1"' _ "$TMPROOT/fzf/args.1"
 check test_noagent_opens_shell [ "$(opened)" = "$(printf '%s\n' --noagent "$a")" ]
-fzf_says "$(printf 'qq\nctrl-t\n')"
+fzf_says "$(printf 'qq\nctrl-t\n')"; presses 1 ctrl-t
 "$AGENT_TMUX" --noagent pick
 check test_noagent_ignores_ctrl_t [ "$(calls)" = 1 ]
+check test_noagent_ctrl_t_unbound [ ! -s "$TMPROOT/fzf/headers.1" ]
 fzf_says "$(printf 'new/shell\nalt-enter\n')"
 "$AGENT_TMUX" --noagent pick
 check test_noagent_alt_enter [ "$(opened)" = "$(printf '%s\n' --noagent "$HOME/new/shell")" ]
 check test_noagent_git_init [ -d "$HOME/new/shell/.git" ]
-fzf_says "$(printf 'new/shell2\nalt-g\n')" "$(printf 'new/shell2\nalt-enter\n')"
+fzf_says "$(printf 'new/shell2\nalt-enter\n')"; presses 1 alt-g
 "$AGENT_TMUX" --noagent pick
-check test_noagent_alt_g_off grep -qF 'git init: off' <<< "$(header 2)"
+check test_noagent_alt_g_off [ "$(hdr 1 1)" = "$(printf '%s\n' 'git init: off' 'enter open · alt-enter open typed path · alt-g git init · esc cancel')" ]
 check test_noagent_alt_g_no_repo [ ! -e "$HOME/new/shell2/.git" ]
 
 # tmux.conf.agent on top of the user's tmux.conf

@@ -7,11 +7,13 @@
 #                                           switch to DIR's window, or open one
 #   agent-tmux list                         the picker's lines
 #   agent-tmux --noagent pick|open DIR|list the same with plain shell windows
+#   agent-tmux --version
 #
 # Config: ${XDG_CONFIG_HOME:-~/.config}/agent-tmux/config (bash)
 # Recently opened: ${XDG_STATE_HOME:-~/.local/state}/agent-tmux/recent
 set -u
 progname=agent-tmux
+version=1.1.0
 config_file=${XDG_CONFIG_HOME:-$HOME/.config}/$progname/config
 recent_file=${XDG_STATE_HOME:-$HOME/.local/state}/$progname/recent
 recent_max=100
@@ -21,7 +23,7 @@ noagent=false
 mark=@agent_project
 
 usage() {
-  sed -n '2,12s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,13s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 
@@ -156,18 +158,18 @@ agents=(claude opencode pi)
 # it wins over an agent chosen there. With --noagent the window runs your
 # shell and is found by @shell_project.
 cmd_open() {
-  local mode=() which=() reset=() dir p line sess win id
+  local mode_opt=() which_opt=() reset=() dir p line sess win id
   while (( $# > 1 )); do
     case $1 in
-      --tmux|--no-tmux)        mode=("$1") ;;
-      --claude|--opencode|--pi) which=("$1") ;;
+      --tmux|--no-tmux)        mode_opt=("$1") ;;
+      --claude|--opencode|--pi) which_opt=("$1") ;;
       --reset)                 reset=(--reset --yes) ;;
       *) usage ;;
     esac
     shift
   done
   (( $# == 1 )) || usage
-  $noagent && (( ${#mode[@]} + ${#which[@]} + ${#reset[@]} )) && usage
+  $noagent && (( ${#mode_opt[@]} + ${#which_opt[@]} + ${#reset[@]} )) && usage
   dir=$1
   if [[ -z "${TMUX:-}" ]]; then
     echo "$progname: not inside tmux" >&2; return 1
@@ -191,7 +193,7 @@ cmd_open() {
     return
   fi
   id=$(tmux new-window -P -F '#{window_id}' -n "${p##*/}" -c "$p" -- \
-         "${AGENT_TMUX_AGENT:-agent}" "${mode[@]}" "${agent_args[@]}" "${which[@]}" "${reset[@]}" "$p") || return 1
+         "${AGENT_TMUX_AGENT:-agent}" "${mode_opt[@]}" "${agent_args[@]}" "${which_opt[@]}" "${reset[@]}" "$p") || return 1
   tmux set -w -t "$id" remain-on-exit failed
 }
 
@@ -224,18 +226,66 @@ typed_path() {
   realpath -m -- "$q"
 }
 
+# The picker's choices live in a state file, "MODE AGENT GIT_INIT RESET"
+# (MODE and AGENT are "-" with --noagent), so fzf's key bindings can change
+# them while it runs.
+pick_header() {
+  local gi=off rs=off
+  $git_init && gi=on
+  if $noagent; then
+    printf 'git init: %s\n%s\n' "$gi" 'enter open · alt-enter open typed path · alt-g git init · esc cancel'
+  else
+    $do_reset && rs=on
+    printf 'mode: %s · agent: %s · git init: %s · reset: %s\n%s\n' "$mode" "$which" "$gi" "$rs" \
+      'enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · alt-g git init · alt-r reset · esc cancel'
+  fi
+}
+read_state()  { read -r mode which git_init do_reset < "$1"; }
+write_state() { printf '%s %s %s %s\n' "$mode" "$which" "$git_init" "$do_reset" > "$1"; }
+
+# toggle STATE KEY: apply a picker key to the state; print the new header
+cmd_toggle() {
+  local state=$1 key=$2 i
+  read_state "$state" || return 1
+  case $key in
+    alt-g) $git_init && git_init=false || git_init=true ;;
+    alt-r) $noagent || { $do_reset && do_reset=false || do_reset=true; } ;;
+    ctrl-t) $noagent || { [[ "$mode" == tmux ]] && mode=no-tmux || mode=tmux; } ;;
+    ctrl-o)
+      if ! $noagent; then
+        for i in "${!agents[@]}"; do [[ "${agents[i]}" == "$which" ]] && break; done
+        which=${agents[(i + 1) % ${#agents[@]}]}
+      fi ;;
+  esac
+  write_state "$state"
+  printf '%s' "$(pick_header)"    # no trailing newline: no blank header line
+}
+
+# fzf 0.45 or newer can replace its header from a key binding
+fzf_inplace() {
+  local v maj min
+  v=$(fzf --version 2>/dev/null) || return 1
+  IFS=. read -r maj min _ <<< "${v%% *}"
+  [[ "$maj" =~ ^[0-9]+$ && "$min" =~ ^[0-9]+$ ]] || return 1
+  (( maj > 0 || min >= 45 ))
+}
+
 # pick: fzf over list. Mode and agent start from agent's config and show
 # in the header; Ctrl+T toggles the mode and Ctrl+O cycles the agent for
-# this picker session (fzf restarts with the same query). Alt+Enter opens
-# the typed path (created when missing); Enter with no match opens it only
-# when it is an existing directory. An open project is just switched to.
+# this picker session. Alt+Enter opens the typed path (created when
+# missing); Enter with no match opens it only when it is an existing
+# directory. An open project is just switched to.
 # With --noagent there is no mode or agent: it opens shell windows.
 # A directory Alt+Enter creates is git init'ed when git init is on
 # (git_init in the config; Alt+G toggles it for this picker session).
 # Alt+R toggles reset (agent --reset: discard the sandbox's saved changes
 # to the workspace); it always starts off and is ignored by --noagent.
+# With fzf 0.45+ the toggles rewrite the header in place, so the cursor
+# and query stay put; older fzf is restarted with the same query.
 cmd_pick() {
-  local lines out rc query key sel p mode which i typed
+  local lines out rc query key sel p typed state self k
+  local mode=- which=- do_reset=false
+  local -a toggles=(alt-g) binds=() expect=(alt-enter)
   if ! command -v fzf > /dev/null; then
     echo "$progname: the picker needs fzf (not found on PATH)" >&2
     read -r -p 'Press Enter ' _ || true
@@ -249,23 +299,30 @@ cmd_pick() {
     read -r -p 'Press Enter ' _ || true
     return 0
   fi
-  local expect header gi do_reset=false rs
-  $noagent || read -r mode which < <(agent_defaults)
+  if ! $noagent; then
+    read -r mode which < <(agent_defaults)
+    toggles=(ctrl-t ctrl-o alt-g alt-r)
+  fi
+  state=$(mktemp "${TMPDIR:-/tmp}/$progname.XXXXXX") || return 1
+  # shellcheck disable=SC2064  # expand now: $state is local
+  trap "rm -f -- $(printf '%q' "$state")" EXIT
+  write_state "$state"
+  if fzf_inplace; then
+    self=$(realpath -- "${BASH_SOURCE[0]}")
+    local -a cmd=("$self")
+    $noagent && cmd+=(--noagent)
+    for k in "${toggles[@]}"; do
+      binds+=("--bind=$k:transform-header:$(printf '%q ' "${cmd[@]}" __toggle "$state" "$k")")
+    done
+  else
+    expect=("${toggles[@]}" alt-enter)
+  fi
   query=
   while :; do
-    $git_init && gi=on || gi=off
-    if $noagent; then
-      expect=alt-g,alt-enter
-      header="git init: $gi"$'\n''enter open · alt-enter open typed path · alt-g git init · esc cancel'
-    else
-      $do_reset && rs=on || rs=off
-      expect=ctrl-t,ctrl-o,alt-g,alt-r,alt-enter
-      header="mode: $mode · agent: $which · git init: $gi · reset: $rs"$'\n''enter open · alt-enter open typed path · ctrl-t mode · ctrl-o agent · alt-g git init · alt-r reset · esc cancel'
-    fi
     out=$(fzf --delimiter=$'\t' --with-nth=1,2 --reverse --tiebreak=index \
-            --bind=ctrl-j:down,ctrl-k:up \
-            --print-query --query="$query" --expect="$expect" \
-            --header "$header" <<< "$lines")
+            --bind=ctrl-j:down,ctrl-k:up "${binds[@]}" \
+            --print-query --query="$query" --expect="$(IFS=,; echo "${expect[*]}")" \
+            --header "$(read_state "$state"; pick_header)" <<< "$lines")
     rc=$?
     (( rc == 130 )) && return 0
     query=${out%%$'\n'*}; out=${out#*$'\n'}
@@ -275,15 +332,11 @@ cmd_pick() {
       key=$out; sel=
     fi
     sel=${sel%%$'\n'*}
-    case $key in
-      alt-g) $git_init && git_init=false || git_init=true; continue ;;
-      alt-r) $do_reset && do_reset=false || do_reset=true; continue ;;
-      ctrl-t) [[ "$mode" == tmux ]] && mode=no-tmux || mode=tmux; continue ;;
-      ctrl-o)
-        for i in "${!agents[@]}"; do [[ "${agents[i]}" == "$which" ]] && break; done
-        which=${agents[(i + 1) % ${#agents[@]}]}
-        continue ;;
-    esac
+    if [[ " ${toggles[*]} " == *" $key "* ]]; then
+      cmd_toggle "$state" "$key" > /dev/null    # older fzf: restart
+      continue
+    fi
+    read_state "$state"
     typed=$(typed_path "$query")
     if [[ "$key" == alt-enter ]]; then
       # the typed path, created (and maybe git init'ed) when missing
@@ -322,6 +375,8 @@ if [[ "${1-}" == --noagent ]]; then
   shift
 fi
 case "${1-}" in
+  --version) echo "$progname $version" ;;
+  __toggle) shift; (( $# == 2 )) || usage; load_config; cmd_toggle "$@" ;;
   pick) cmd_pick ;;
   list) cmd_list ;;
   open) shift; cmd_open "$@" ;;
