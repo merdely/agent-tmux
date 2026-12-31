@@ -25,3 +25,9 @@ bind -n M-MouseDown1Status select-window -t =
 # belong to the sandbox's tmux (it has the scrollback): send it its keys
 bind [ if -F '#{==:#{@agent_mode},tmux}' 'send-keys C-F10' 'copy-mode'
 bind a if -F '#{==:#{@agent_mode},tmux}' 'send-keys C-F11'
+
+# Flag the window and pass the bell on to kitty
+set -g monitor-bell on
+set -g bell-action any        # bells from any window, not just the current one
+set -g visual-bell off        # pass it on rather than just flashing a message
+set -g window-status-bell-style 'fg=black,bg=yellow,bold'   # optional: highlight it
